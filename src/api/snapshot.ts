@@ -1,16 +1,19 @@
 // The in-memory copy of the League DB the API serves. One readTabs call over
 // the 8 tabs the endpoints need, every 60 seconds, on one timer chain (as in
-// src/jobs/runner.ts, not an interval) so a slow read can't stack up behind the
-// next. A read that fails, including a header row that doesn't match
-// src/schema.ts, keeps the last good snapshot; meta.as_of shows its age.
+// src/jobs/runner.ts, not an interval): the next read is armed only when the
+// last one ends, so two can never overlap. A read that fails, including a
+// header row that doesn't match src/schema.ts, keeps the last good snapshot;
+// meta.as_of shows its age.
 import type { Timer } from '../jobs/runner.js';
+import { activeSeason, type Season } from '../seasons.js';
 import { readTabs, type Row, type SheetRow } from '../sheet-rows.js';
 
 export const SNAPSHOT_TABS = ['gyms', 'trainers', 'decks', 'seasons', 'divisions', 'matches', 'matchRosters', 'games'] as const;
 type SnapshotTab = (typeof SNAPSHOT_TABS)[number];
 
-// The tabs' rows, without sheet row numbers.
-export type League = { [K in SnapshotTab]: Row<K>[] };
+// The tabs' rows, without sheet row numbers, and the active season, which is
+// worked out while they're still there: its error names sheet rows.
+export type League = { [K in SnapshotTab]: Row<K>[] } & { activeSeason: Season | undefined };
 
 // What readTabs(...SNAPSHOT_TABS) returns, in the same order.
 type Tabs = readonly [
@@ -31,6 +34,7 @@ export function fromTabs([gyms, trainers, decks, seasons, divisions, matches, ma
     trainers: values(trainers),
     decks: values(decks),
     seasons: values(seasons),
+    activeSeason: activeSeason(seasons),
     divisions: values(divisions),
     matches: complete,
     matchRosters: values(matchRosters).filter((r) => ids.has(r.match_id)),
@@ -66,8 +70,6 @@ export interface RefresherDeps<T> {
 export interface Refresher<T> {
   // The last good snapshot. Undefined before the first read succeeds and after stop().
   current(): Snapshot<T> | undefined;
-  // Reads now, or joins the read already in progress.
-  refresh(): Promise<void>;
   // Stops the timer and resolves once a read in progress has finished.
   stop(): Promise<void>;
 }
@@ -82,11 +84,10 @@ export function startRefresher<T>(deps: RefresherDeps<T>, intervalMs = REFRESH_M
   let failures = 0;
 
   // An alert that fails to post is logged; it never stops the refresh.
-  const notify = (what: string, send: (() => Promise<void>) | undefined) =>
-    void send?.().catch((err) => deps.log(`could not post the ${what} alert: ${describe(err)}`));
+  const notify = (what: string, send: () => Promise<void> | undefined) =>
+    void send()?.catch((err) => deps.log(`could not post the ${what} alert: ${describe(err)}`));
 
   const refresh = (): Promise<void> => {
-    if (inFlight) return inFlight;
     if (stopped) return Promise.resolve();
     const started = deps.now();
     inFlight = (async () => {
@@ -95,12 +96,12 @@ export function startRefresher<T>(deps: RefresherDeps<T>, intervalMs = REFRESH_M
         if (stopped) return;
         snapshot = { value, asOf: started.toISOString() };
         if (failures) deps.log(`read succeeded after ${failures} failed read(s)`);
-        if (failures >= alertAfter) notify('recovery', deps.onRecovery && (() => deps.onRecovery!(failures)));
+        if (failures >= alertAfter) notify('recovery', () => deps.onRecovery?.(failures));
         failures = 0;
       } catch (err) {
         failures++;
         deps.log(`read failed (${failures} in a row); serving the snapshot from ${snapshot?.asOf ?? 'nowhere: none loaded yet'}: ${describe(err)}`);
-        if (failures === alertAfter) notify('outage', deps.onOutage && (() => deps.onOutage!(err, failures, snapshot?.asOf)));
+        if (failures === alertAfter) notify('outage', () => deps.onOutage?.(err, failures, snapshot?.asOf));
       } finally {
         inFlight = undefined;
       }
@@ -108,7 +109,6 @@ export function startRefresher<T>(deps: RefresherDeps<T>, intervalMs = REFRESH_M
     return inFlight;
   };
 
-  // The next read is armed when this one ends, so two can never overlap.
   const arm = () => {
     if (stopped) return;
     timer = deps.setTimeout(() => void refresh().then(arm), intervalMs);
@@ -118,7 +118,6 @@ export function startRefresher<T>(deps: RefresherDeps<T>, intervalMs = REFRESH_M
 
   return {
     current: () => (stopped ? undefined : snapshot),
-    refresh,
     async stop() {
       stopped = true;
       timer?.clear();

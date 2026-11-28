@@ -1,5 +1,5 @@
 // Seasons rows as the API serves them. Pure: no Sheets or Discord imports.
-import { sheetDate } from '../../seasons.js';
+import { sheetBoolean, sheetDate } from '../../seasons.js';
 import type { Row } from '../../sheet-rows.js';
 
 export interface SeasonResource {
@@ -17,13 +17,12 @@ export function wholeNumber(value: string, what: string): number {
 }
 
 // Dates read as Sheets serial numbers (readTabs reads unformatted values), so
-// sheetDate turns them back into the YYYY-MM-DD staff typed. Active reads as
-// TRUE or FALSE; activeSeason() in src/seasons.ts reads it the same way.
+// sheetDate turns them back into the YYYY-MM-DD staff typed.
 export const mapSeason = (v: Row<'seasons'>): SeasonResource => ({
   season: wholeNumber(v.season, 'Seasons season'),
   start_date: sheetDate(v.start_date),
   end_date: sheetDate(v.end_date),
-  active: v.active.toLowerCase() === 'true',
+  active: sheetBoolean(v.active),
 });
 
 export const mapSeasons = (rows: Row<'seasons'>[]) => rows.map(mapSeason);

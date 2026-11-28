@@ -2,8 +2,8 @@
 import { getLeagueConfig } from '../config.js';
 import { cachedRoles, editMessage, escapeMarkdown, listMessages, postMessage, type ActionRow, type Message } from '../discord.js';
 import type { Row } from '../sheet-rows.js';
-import { findTrainer, mention, type League } from './league.js';
 import { playerOrCoach } from '../roles.js';
+import { findTrainer, mention, type League } from './league.js';
 
 export type RosterRequest = Row<'rosterRequests'>;
 export type RequestType = 'add' | 'remove' | 'update-trainer' | 'rebrand' | 'disband';
@@ -31,8 +31,8 @@ export function leadershipTitle(leadership: string): string | undefined {
   return ({ leader: roles.gymLeader, 'vice-leader': roles.gymViceLeader } as Record<string, string>)[leadership];
 }
 
-// Moved to src/roles.ts so the API can use it without importing Discord;
-// re-exported so callers of this module are unchanged.
+// Defined in src/roles.ts, which has no Discord imports so the API can share
+// it; re-exported here for the roster code that imports it from this module.
 export { playerOrCoach } from '../roles.js';
 
 // An update-trainer's parts: the leadership it appoints, if any, and the move,
@@ -132,7 +132,7 @@ export async function gymMention(guildId: string, gymName: string): Promise<stri
   return role ? `<@&${role.id}>` : escapeMarkdown(gymName);
 }
 
-function staffChannelId(): string {
+export function staffChannelId(): string {
   const id = process.env.DISCORD_STAFF_CHANNEL_ID;
   if (!id) throw new Error('DISCORD_STAFF_CHANNEL_ID is not set');
   return id;

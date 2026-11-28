@@ -50,11 +50,11 @@ test('a list without a key, or with an unknown key, gets 401', async () => {
   const s = await serve();
   try {
     for (const key of [null, 'not-a-key', LOOKUP_KEY]) {
-      const res = await s.get('/seasons', { key });
+      const res = await s.request('/seasons', { key });
       assert.equal(res.status, 401, `key ${key}`);
       assert.equal((await res.json()).error.code, 'unauthorized');
     }
-    const basic = await s.get('/seasons', { key: null, headers: { authorization: `Basic ${FEED_KEY}` } });
+    const basic = await s.request('/seasons', { key: null, headers: { authorization: `Basic ${FEED_KEY}` } });
     assert.equal(basic.status, 401);
   } finally {
     await s.close();
@@ -64,8 +64,8 @@ test('a list without a key, or with an unknown key, gets 401', async () => {
 test('either feed key is accepted, and the log names its label', async () => {
   const s = await serve();
   try {
-    assert.equal((await s.get('/seasons', { key: FEED_KEY })).status, 200);
-    assert.equal((await s.get('/seasons', { key: FEED_KEY_2 })).status, 200);
+    assert.equal((await s.request('/seasons', { key: FEED_KEY })).status, 200);
+    assert.equal((await s.request('/seasons', { key: FEED_KEY_2 })).status, 200);
     assert.match(s.logs[0], /^GET \/api\/v1\/seasons 200 pktr \d+ms$/);
     assert.match(s.logs[1], / pktr-2 /);
     assert.ok(!s.logs.join().includes(FEED_KEY), 'the key itself is never logged');
@@ -77,7 +77,7 @@ test('either feed key is accepted, and the log names its label', async () => {
 test('a key in the query string is not read', async () => {
   const s = await serve();
   try {
-    const res = await s.get(`/seasons?key=${FEED_KEY}`, { key: null });
+    const res = await s.request(`/seasons?key=${FEED_KEY}`, { key: null });
     assert.equal(res.status, 401);
   } finally {
     await s.close();
@@ -87,7 +87,7 @@ test('a key in the query string is not read', async () => {
 test('with no feed keys configured, nothing gets in', async () => {
   const s = await serve({ config: testConfig({ feedKeys: [] }) });
   try {
-    assert.equal((await s.get('/seasons')).status, 401);
+    assert.equal((await s.request('/seasons')).status, 401);
   } finally {
     await s.close();
   }

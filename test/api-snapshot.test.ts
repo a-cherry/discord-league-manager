@@ -38,6 +38,14 @@ test('a pending match is not served, and neither are its games or rosters', () =
   assert.deepEqual(built.matchRosters.map((r) => r.match_id), ['M0001']);
   assert.equal(built.gyms.length, l.gyms.length);
   assert.ok(!('rowNumber' in built.gyms[0]), 'rows are values only');
+  assert.equal(built.activeSeason?.season, 5);
+});
+
+test('two active seasons fail the read, naming the real sheet rows', () => {
+  const l = league();
+  // Row 3 is blank, so readTabs skips it: the second season is on sheet row 4.
+  const second = { rowNumber: 4, values: { ...l.seasons[0].values, season: '6' } };
+  assert.throws(() => fromTabs([l.gyms, l.trainers, l.decks, [...l.seasons, second], [], [], [], []]), /sheet rows 2, 4/);
 });
 
 // A refresher on fake timers, whose reads resolve when the test says so.
@@ -114,23 +122,22 @@ test('nothing is served until the first read succeeds', async () => {
   assert.equal(h.refresher.current()!.value, 1);
 });
 
-test('a burst of refreshes coalesces into one read', async () => {
+test('a slow read holds back the next: no timer is armed until it ends', async () => {
   let reads = 0;
   let release!: () => void;
   const h = harness(async () => {
     reads++;
-    await new Promise<void>((r) => (release = r));
+    if (reads > 1) await new Promise<void>((r) => (release = r));
     return reads;
   });
   await settle();
-  const burst = [h.refresher.refresh(), h.refresher.refresh(), h.refresher.refresh()];
-  assert.equal(reads, 1, 'the first read is still running; the burst joins it');
-  assert.equal(h.waiting().length, 0, 'the next timer waits for the read to end');
+  await h.tick(); // the second read starts and hangs
+  assert.equal(reads, 2);
+  assert.equal(h.waiting().length, 0, 'nothing armed while the read runs');
   release();
-  await Promise.all(burst);
   await settle();
-  assert.equal(reads, 1);
-  assert.equal(h.waiting().length, 1);
+  assert.equal(h.waiting().length, 1, 'the next read is armed once it ends');
+  assert.equal(reads, 2);
 });
 
 test('stop waits for a read in progress, clears the timer and serves nothing after', async () => {

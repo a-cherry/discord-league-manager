@@ -1,5 +1,6 @@
 // Decks rows as the API serves them. Pure: no Sheets or Discord imports.
 import { deckKey } from '../../match/parse.js';
+import { sheetBoolean } from '../../seasons.js';
 import type { Row } from '../../sheet-rows.js';
 
 export interface DeckResource {
@@ -23,7 +24,7 @@ export function mapDecks(rows: Row<'decks'>[], warn: (message: string) => void =
       continue;
     }
     seen.set(id, v.name);
-    decks.push({ id, name: v.name, active: v.active.toLowerCase() === 'true' });
+    decks.push({ id, name: v.name, active: sheetBoolean(v.active) });
   }
   return decks;
 }

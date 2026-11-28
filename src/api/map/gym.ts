@@ -1,7 +1,7 @@
 // Gyms rows as the API serves them, with each gym's division by season. Pure:
 // no Sheets or Discord imports.
-import { activeSeason } from '../../seasons.js';
-import type { Row, SheetRow } from '../../sheet-rows.js';
+import type { Season } from '../../seasons.js';
+import type { Row } from '../../sheet-rows.js';
 import { wholeNumber } from './season.js';
 
 export interface GymResource {
@@ -18,10 +18,8 @@ export interface GymResource {
 export const GYM_STATUSES = ['active', 'inactive', 'relegated'] as const;
 
 export function mapGyms(
-  gyms: Row<'gyms'>[], divisions: Row<'divisions'>[], seasons: Row<'seasons'>[], logoBaseUrl: string,
+  gyms: Row<'gyms'>[], divisions: Row<'divisions'>[], active: Season | undefined, logoBaseUrl: string,
 ): GymResource[] {
-  // activeSeason reads sheet rows; the row numbers only appear in its error message.
-  const active = activeSeason(seasons.map((values, i): SheetRow<'seasons'> => ({ rowNumber: i + 2, values })));
   const base = logoBaseUrl.replace(/\/+$/, '');
   return gyms.map((g) => {
     const own = divisions

@@ -5,11 +5,11 @@
 import type { sheets_v4 } from 'googleapis';
 import { getSheets } from '../google.js';
 import { tabRange } from '../schema.js';
-import { MATCH_RANGES, cellsFromRanges, type MatchCells } from './parse.js';
 import type { SheetLink } from '../sheet-links.js';
+import { MATCH_RANGES, cellsFromRanges, type MatchCells } from './parse.js';
 
-// Moved to src/sheet-links.ts so the API can use it without importing Sheets;
-// re-exported so callers of this module are unchanged.
+// Defined in src/sheet-links.ts, which has no Sheets imports so the API can
+// share it; re-exported here for the match code that imports it from this module.
 export { parseSheetLink, type SheetLink } from '../sheet-links.js';
 
 // The workbook can't be opened: not shared with the service account, or no such workbook.

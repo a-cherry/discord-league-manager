@@ -50,12 +50,13 @@ export function mapTrainer(v: Row<'trainers'>, ids: TrainerIds, warn: (message: 
 export const mapTrainers = (rows: Row<'trainers'>[], ids: TrainerIds, warn?: (message: string) => void) =>
   rows.map((v) => mapTrainer(v, ids, warn));
 
-// Discord ID to membership, for /trainers/by-discord. Every Trainers row counts,
-// whatever its status: someone who has left keeps their trainer id and history.
-export function memberships(rows: Row<'trainers'>[], ids: TrainerIds): Map<string, Membership> {
+// Discord ID to membership, for /trainers/by-discord, from the Trainers rows
+// and the resources mapped from them, in the same order. Every Trainers row
+// counts, whatever its status: someone who has left keeps their trainer id and history.
+export function memberships(rows: Row<'trainers'>[], trainers: TrainerResource[]): Map<string, Membership> {
   const map = new Map<string, Membership>();
-  for (const v of rows) {
-    if (!map.has(v.discord_id)) map.set(v.discord_id, { trainer_id: ids(v.discord_id), gym_id: v.gym_id || null });
-  }
+  rows.forEach((v, i) => {
+    if (!map.has(v.discord_id)) map.set(v.discord_id, { trainer_id: trainers[i].id, gym_id: trainers[i].gym_id });
+  });
   return map;
 }

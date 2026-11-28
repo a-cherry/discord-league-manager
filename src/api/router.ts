@@ -6,6 +6,7 @@
 import { Router, type Request, type Response } from 'express';
 import { postMessage } from '../discord.js';
 import { STAGES } from '../match/validate.js';
+import { staffChannelId } from '../roster/requests.js';
 import { LOOKUP_LIMIT, LOOKUP_WINDOW_MS, parseKeys, rateLimit, RateLimiter, requireKey, type ApiKey } from './auth.js';
 import { BadParameter, sendError } from './errors.js';
 import { etagOf, matchesEtag } from './etag.js';
@@ -13,7 +14,7 @@ import { trainerIds } from './ids.js';
 import { GYM_STATUSES } from './map/gym.js';
 import { buildResources, warningLog, type Resources } from './map/index.js';
 import { TRAINER_STATUSES } from './map/trainer.js';
-import { describe, liveTimer, readLeague, startRefresher, type Refresher } from './snapshot.js';
+import { describe, liveTimer, readLeague, REFRESH_MS, startRefresher, type Refresher, type Snapshot } from './snapshot.js';
 
 export interface ApiConfig {
   // API_ENABLED. Off, the router passes every request on as if it weren't mounted.
@@ -95,6 +96,18 @@ function gymParam(query: Query, resources: Resources): string | undefined {
   throw new BadParameter(`No gym ${value}. Gym ids are as in /gyms.`);
 }
 
+// Runs `fn`, answering 400 if it throws BadParameter. Anything else it throws
+// goes on to the error handler, as a 500.
+function orBadRequest<T>(res: Response, fn: () => T): T | undefined {
+  try {
+    return fn();
+  } catch (err) {
+    if (!(err instanceof BadParameter)) throw err;
+    sendError(res, 'bad_request', err.message);
+    return undefined;
+  }
+}
+
 interface ListRoute {
   path: string;
   params: readonly string[];
@@ -169,27 +182,23 @@ export function createApi(config: ApiConfig, deps: ApiDeps): Api {
       deps.log(`${req.method} ${loggedPath(req.originalUrl)} ${res.statusCode} ${label} ${Date.now() - started}ms`);
     });
     // Starting, stopping for a deploy, or the first read hasn't landed: as /health does.
-    if (!refresher?.current()) {
+    const snapshot = refresher?.current();
+    if (!snapshot) {
       res.set('Retry-After', '10');
       sendError(res, 'not_ready', stopping ? 'Shutting down; try again shortly.' : 'Starting; try again shortly.');
       return;
     }
+    // The handlers serve this one, so a request sees a single snapshot throughout.
+    res.locals.snapshot = snapshot;
     next();
   });
 
-  // Each handler runs after the check above, so a snapshot is there.
-  const snapshotOf = () => refresher!.current()!;
+  const snapshotOf = (res: Response) => res.locals.snapshot as Snapshot<Resources>;
 
   const serveList = (route: ListRoute) => (req: Request, res: Response) => {
-    const snapshot = snapshotOf();
-    let data: unknown[];
-    try {
-      data = route.list(snapshot.value, readQuery(req, route.params));
-    } catch (err) {
-      if (!(err instanceof BadParameter)) throw err;
-      sendError(res, 'bad_request', err.message);
-      return;
-    }
+    const snapshot = snapshotOf(res);
+    const data = orBadRequest(res, () => route.list(snapshot.value, readQuery(req, route.params)));
+    if (!data) return;
     const etag = etagOf(data);
     res.set('ETag', etag);
     // PKTR may keep a copy but must check it each time; the ETag makes that a 304.
@@ -210,13 +219,8 @@ export function createApi(config: ApiConfig, deps: ApiDeps): Api {
   // 60 an hour. Logged by opaque id, hit or miss, never by Discord ID, so the
   // log doesn't become the mapping the opaque ids exist to avoid.
   router.get(LOOKUP_PATH, requireKey(config.lookupKeys), rateLimit(limiter), (req, res) => {
-    const snapshot = snapshotOf();
-    try {
-      readQuery(req, []);
-    } catch (err) {
-      sendError(res, 'bad_request', (err as Error).message);
-      return;
-    }
+    const snapshot = snapshotOf(res);
+    if (!orBadRequest(res, () => readQuery(req, []))) return;
     const discordId = String(req.params.discord_id);
     if (!/^\d{17,20}$/.test(discordId)) {
       sendError(res, 'bad_request', 'That is not a Discord ID.');
@@ -260,15 +264,21 @@ export function createApi(config: ApiConfig, deps: ApiDeps): Api {
 
 // The staff alerts for an outage, posted to #bot-staff without pinging anyone:
 // PKTR showing old data is worth knowing about, not worth waking someone for.
-// Match submissions and roster commands read the League DB themselves, so they
-// fail or work on their own; only the API's copy is stuck.
-export const outageAlert = (err: unknown, failures: number, servingAsOf: string | undefined) =>
-  `**PKTR API**: the bot hasn't been able to read the League DB for ${failures} minutes, so PokeTracker is ` +
+// They report on the API's copy only. The cause (a Sheets outage, a header
+// row that doesn't match) may be breaking the bot's commands too, but those
+// report their own failures.
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const minutesOf = (failures: number, intervalMs: number) => plural(Math.max(1, Math.round((failures * intervalMs) / 60_000)), 'minute');
+
+export const outageAlert = (err: unknown, failures: number, servingAsOf: string | undefined, intervalMs = REFRESH_MS) =>
+  `**PKTR API**: the bot hasn't been able to read the League DB for about ${minutesOf(failures, intervalMs)} ` +
+  `(${plural(failures, 'failed read')} in a row), so PokeTracker is ` +
   (servingAsOf ? `showing data from ${servingAsOf}` : 'getting 503s (no data loaded since the bot started)') +
   `. Last error: ${describe(err)} This is the only alert until it recovers.`;
 
-export const recoveryAlert = (failures: number) =>
-  `**PKTR API**: reading the League DB again after ${failures} failed reads (about ${failures} minutes); PokeTracker has current data.`;
+export const recoveryAlert = (failures: number, intervalMs = REFRESH_MS) =>
+  `**PKTR API**: reading the League DB again after ${plural(failures, 'failed read')} ` +
+  `(about ${minutesOf(failures, intervalMs)}); PokeTracker has current data.`;
 
 // The API as the bot runs it: config from the environment, the League DB read
 // through readTabs on real timers, outage alerts to the staff channel.
@@ -296,7 +306,5 @@ export function liveApi(): Api {
 }
 
 async function postStaffChannel(text: string): Promise<void> {
-  const channelId = process.env.DISCORD_STAFF_CHANNEL_ID;
-  if (!channelId) throw new Error('DISCORD_STAFF_CHANNEL_ID is not set');
-  await postMessage(channelId, text);
+  await postMessage(staffChannelId(), text);
 }

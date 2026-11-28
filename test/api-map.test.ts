@@ -154,7 +154,7 @@ test('gyms: an abbreviation passes through, and a trailing slash on the logo bas
 
 test('gyms: no active season means no current division', () => {
   const l = fixtureLeague();
-  l.seasons[0].active = 'FALSE';
+  l.activeSeason = undefined;
   assert.equal(fixtureResources(l).gyms[0].division, null);
 });
 

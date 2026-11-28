@@ -31,13 +31,14 @@ export interface BuildOptions {
 
 export function buildResources(league: League, { idSecret, logoBaseUrl }: BuildOptions, warn: (message: string) => void = () => {}): Resources {
   const ids = trainerIds(idSecret);
+  const trainers = mapTrainers(league.trainers, ids, warn);
   return {
     seasons: mapSeasons(league.seasons),
     matches: mapMatches(league, ids),
-    gyms: mapGyms(league.gyms, league.divisions, league.seasons, logoBaseUrl),
-    trainers: mapTrainers(league.trainers, ids, warn),
+    gyms: mapGyms(league.gyms, league.divisions, league.activeSeason, logoBaseUrl),
+    trainers,
     decks: mapDecks(league.decks, warn),
-    members: memberships(league.trainers, ids),
+    members: memberships(league.trainers, trainers),
   };
 }
 

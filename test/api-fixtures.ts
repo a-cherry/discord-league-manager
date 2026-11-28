@@ -10,6 +10,7 @@ import type { League, Refresher, Snapshot } from '../src/api/snapshot.js';
 import { parseMatch } from '../src/match/parse.js';
 import { saveMatch } from '../src/match/save.js';
 import { validate } from '../src/match/validate.js';
+import { activeSeason } from '../src/seasons.js';
 import { TABS, type TabKey } from '../src/schema.js';
 import type { Row } from '../src/sheet-rows.js';
 import { exampleMatch, league } from './fixtures.js';
@@ -49,6 +50,7 @@ export function fixtureLeague(): League {
     trainers: values(l.trainers),
     decks: asRead('decks', store.tabs.decks),
     seasons: values(l.seasons),
+    activeSeason: activeSeason(l.seasons),
     divisions: [
       { season: '5', gym_id: 'G022', division: 'A' },
       { season: '4', gym_id: 'G022', division: 'B' },
@@ -100,12 +102,13 @@ export interface Served {
   api: Api;
   refresher: FakeRefresher;
   logs: string[];
-  get(path: string, init?: RequestInit & { key?: string | null }): Promise<globalThis.Response>;
+  request(path: string, init?: RequestInit & { key?: string | null }): Promise<globalThis.Response>;
   close(): Promise<void>;
 }
 
 // The router on its own express app at /api/v1, as server.ts mounts it.
-// get() sends the first feed key unless `key` says otherwise (null: none).
+// request() sends a GET with the first feed key unless `init` says otherwise
+// (`key: null` for none, `method` for another method).
 export async function serve(
   { config = testConfig(), resources = fixtureResources(), start = true, now }:
     { config?: ApiConfig; resources?: Resources | null; start?: boolean; now?: () => number } = {},
@@ -123,7 +126,7 @@ export async function serve(
     api,
     refresher,
     logs,
-    get: (path, { key = FEED_KEY, headers, ...init } = {}) =>
+    request: (path, { key = FEED_KEY, headers, ...init } = {}) =>
       fetch(base + path, {
         ...init,
         headers: { ...(key === null ? {} : { authorization: `Bearer ${key}` }), ...(headers as Record<string, string>) },
@@ -132,5 +135,6 @@ export async function serve(
   };
 }
 
-// Discord IDs are 17 to 19 digit snowflakes. No response may contain one.
-export const DISCORD_ID = /(?<!\d)\d{17,19}(?!\d)/;
+// Discord IDs are 17 to 20 digit snowflakes, as the lookup accepts. No
+// response or log line may contain one.
+export const DISCORD_ID = /(?<!\d)\d{17,20}(?!\d)/;
