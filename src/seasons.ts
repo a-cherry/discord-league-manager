@@ -22,6 +22,10 @@ export function sheetDate(value: string): string {
   throw new Error(`not a date: "${value}"`);
 }
 
+// A checkbox cell as a boolean. Unformatted reads give TRUE or FALSE; text
+// typed into the cell counts only if it says true, in any case.
+export const sheetBoolean = (value: string) => value.toLowerCase() === 'true';
+
 export const todayUtc = () => new Date().toISOString().slice(0, 10);
 
 // A YYYY-MM-DD date as shown in Discord: "October 10, 2026". Written out because
@@ -33,7 +37,7 @@ export const formatDate = (isoDate: string) =>
 
 // The Seasons row marked active, if any. More than one is a sheet mistake staff must fix.
 export function activeSeason(rows: SheetRow<'seasons'>[]): Season | undefined {
-  const active = rows.filter((r) => r.values.active.toLowerCase() === 'true');
+  const active = rows.filter((r) => sheetBoolean(r.values.active));
   if (active.length > 1) {
     throw new Error(`Seasons has ${active.length} active rows (sheet rows ${active.map((r) => r.rowNumber).join(', ')})`);
   }
