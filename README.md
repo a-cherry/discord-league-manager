@@ -17,10 +17,11 @@ Terms: The code uses the league’s own words. A “gym” is a team and a “tr
 
 Each request posts an approval card in the staff channel. When staff approve it, the bot updates the League DB, changes the members' Discord roles and announces the change.
 
+The bot also serves a read-only JSON API at `/api/v1` for PokeTracker (PKTR). It covers seasons, completed matches, gyms, trainers and decks, plus one lookup from a Discord ID to a trainer, for PokeTracker's Discord sign-in. No response contains a Discord ID: each trainer has a stable opaque ID instead.
+
 ## Status
 
-- **Live in production:** roster transfers with staff approval (`/roster`, `/gym`), and the nightly nickname and membership sync.
-- **Built, tested on dev, deploying:** match result ingestion (`/match submit`, `src/match/`).
+- **Live in production:** roster transfers with staff approval (`/roster`, `/gym`), the nightly nickname and membership sync, match result ingestion (`/match submit`, `src/match/`), and the PokeTracker API (`src/api/`).
 - **Not started:** League Stats views (`src/views.ts` is a placeholder).
 
 ## How it works
@@ -34,6 +35,7 @@ flowchart LR
     DB --> R["Reference sheet: staff only"]
     R --> M["Weekly match sheets"]
     M -->|"/match submit"| B
+    P["PokeTracker"] -->|"GET /api/v1, bearer key"| B
 ```
 
 ## Design decisions
@@ -42,22 +44,26 @@ flowchart LR
 - **One process, in-memory locks, startup recovery.** An approval touches several systems, so work is serialized and an approval interrupted by a restart is finished on the next start.
 - **Retries depend on the failure.** Appends and row deletes are never retried after a timeout, because a retry could write the row twice or delete the rows that moved up.
 - **Match sheets never read the database directly.** A staff-only reference sheet sits between them.
+- **The API answers from memory.** The Sheets read quota is 60 reads a minute, shared with every command. So the API reads its eight tabs once a minute, keeps the last good copy if a read fails, and never calls Google for a request. After 10 failed reads in a row, the staff channel gets one alert, and another when reads recover.
 
 ## Project layout
 
 ```
 src/
-  server.ts          Express server: /interactions (signature-checked) and /health
+  server.ts          Express server: /interactions (signature-checked), /health and /api/v1
   interactions.ts    Deferred replies and button handling
   commands/          Slash command definitions and handlers (index.ts lists them)
   roster/            Roster requests: checks, approval cards, approval, Discord roles, recovery
   match/             Match sheets: parse, validate, save, announce (pure modules have no I/O)
+  api/               PokeTracker API: router, keys, snapshot; map/ turns tabs into responses (pure)
   schema.ts          League DB tabs and columns
   sheet-rows.ts      Typed reads and writes of League DB rows
   google.ts          Sheets client with timeouts and retries
   discord.ts         Discord REST calls
   locks.ts           In-memory locks
   seasons.ts         Active season, in-season vs off-season
+  sheet-links.ts     Parse a Google Sheets link into workbook ID and tab gid
+  roles.ts           How a trainer role is shown: player or coach
 config/league.json   Role names and relegated gyms (reviewed in git)
 scripts/             Dev and admin tools run with tsx (not part of the build)
 test/                Tests and their fixtures
@@ -88,6 +94,10 @@ Requires Node 22 or later, a Discord application and test server, and a Google C
     | `DISCORD_STAFF_ROLE_IDS` | Comma-separated IDs of the roles allowed to approve and reject requests |
     | `GOOGLE_SERVICE_ACCOUNT_KEY_B64` | The service account key, base64-encoded: `base64 -i key.json` |
     | `GOOGLE_LEAGUE_DB_ID` | The workbook ID, from its URL: `docs.google.com/spreadsheets/d/<ID>/edit` |
+    | `API_ENABLED` | Optional. `true` serves the PokeTracker API at `/api/v1`. Unset, the API is off and the League DB isn't read for it |
+    | `API_KEYS`, `API_LOOKUP_KEYS` | With the API on. Comma-separated `label:sha256hex` pairs: the SHA-256 of each key, never the key. `API_KEYS` is for the lists, `API_LOOKUP_KEYS` for the Discord ID lookup. A key works only on its own routes |
+    | `API_ID_SECRET` | With the API on. The secret behind trainer IDs. Never change it in production, or every trainer ID PokeTracker holds changes |
+    | `API_LOGO_BASE_URL` | With the API on. Where gym logos are served from: each gym's `logo_url` is this plus `/<gym_id>.png` |
     | `GGB_SEQUENCE_RULES` | Optional. `warn` turns the second-loss and repeat checks on match sheets into warnings instead of failures. Leave unset (`fail`) unless a rule proves wrong in practice |
 
     Match workbooks are separate from the League DB: share each with the service account (Viewer is enough) so `/match submit` can read it.
@@ -144,3 +154,8 @@ Production runs on [Render](https://render.com) as a single always-on web servic
 - Set the environment variables in the Render dashboard. `render.yaml` lists their names but never their values.
 - After the first deploy, set the production app's Interactions Endpoint URL to `https://<service>.onrender.com/interactions`.
 - When command definitions change, wait for the deploy to go live, then run `npm run register -- --env .env.production`.
+- **Issuing an API key:** generate a key and its hash, keep the key for the client, and add `label:<hash>` to `API_KEYS` or `API_LOOKUP_KEYS` in Render. Removing the entry revokes the key.
+
+    ```sh
+    node -e "const c=require('crypto'),k=c.randomBytes(32).toString('base64url');console.log('key ',k);console.log('hash',c.createHash('sha256').update(k).digest('hex'))"
+    ```
