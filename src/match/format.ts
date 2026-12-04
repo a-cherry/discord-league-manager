@@ -189,6 +189,15 @@ export const saveButtonId = (spreadsheetId: string, gid: string, hash: string) =
   checked(`msave:${spreadsheetId}:${gid}:${hash}`);
 export const cancelButtonId = (hash: string) => checked(`mcancel:${hash}`);
 
+// Yes and No on the check asked before a sheet is read at all.
+export const confirmButtonId = (spreadsheetId: string, gid: string) => checked(`mconfirm:${spreadsheetId}:${gid}`);
+export const ABORT_BUTTON_ID = 'mabort';
+
+export function parseConfirmButtonId(id: string): { spreadsheetId: string; gid: string } | undefined {
+  const m = /^mconfirm:([\w-]+):(\d+)$/.exec(id);
+  return m ? { spreadsheetId: m[1], gid: m[2] } : undefined;
+}
+
 export function parseSaveButtonId(id: string): { spreadsheetId: string; gid: string; hash: string } | undefined {
   const m = /^msave:([\w-]+):(\d+):([0-9a-f]{12})$/.exec(id);
   return m ? { spreadsheetId: m[1], gid: m[2], hash: m[3] } : undefined;
