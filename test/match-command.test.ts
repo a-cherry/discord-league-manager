@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { matchHandlers, matchCommand, type MatchDeps } from '../src/commands/match.js';
+import { ABORTED, CONFIRM_PROMPT, matchHandlers, matchCommand, type MatchDeps } from '../src/commands/match.js';
 import type { ActionRow } from '../src/discord.js';
 import type { CommandInteraction, CommandResult, ComponentInteraction, ComponentResult } from '../src/interactions.js';
 import type { GymScore } from '../src/match/format.js';
@@ -55,8 +55,17 @@ function setup(o: {
     log: (m) => logged.push(m),
     crash: (p) => { if (p === o.crashAt) throw new Error(`stopped at ${p}`); },
   };
+  const handlers = matchHandlers(deps);
+  // /match submit, then Yes on the prompt, as the one who ran it; the result
+  // the prompt is replaced with, read as a command result.
+  const submit = async (): Promise<string | CommandResult> => {
+    const prompt = await handlers.handleMatch(command()) as CommandResult;
+    const yes = prompt.components![0].components[0].custom_id;
+    const r = await handlers.handleConfirm(press(yes, prompt.reply, STAFF));
+    return r.components ? { reply: r.message!, components: r.components } : r.message ?? r.reply!;
+  };
   return {
-    ...matchHandlers(deps), store, posted, announced, logged,
+    ...handlers, submit, store, posted, announced, logged,
     editCells: (f: (c: MatchCells) => void) => { cells = structuredClone(cells); f(cells); },
     failRead: (err: Error) => (readError = err),
   };
@@ -109,26 +118,60 @@ test('a link without #gid= asks for the tab\'s own link', async () => {
 test('a workbook the bot can\'t open names the service account to share it with', async () => {
   const h = setup();
   h.failRead(new SheetAccessError(403));
-  assert.match(reply(await h.handleMatch(command())), /Share it with ggb-bot@example\.iam\.gserviceaccount\.com/);
+  assert.match(reply(await h.submit()), /Share it with ggb-bot@example\.iam\.gserviceaccount\.com/);
   h.failRead(new TabNotFound('777'));
-  assert.match(reply(await h.handleMatch(command())), /no tab with gid 777/);
+  assert.match(reply(await h.submit()), /no tab with gid 777/);
   assert.equal(h.posted.length, 0);
 });
 
 test('a tab that fails the sentinels gets a layout reply, not a validation list', async () => {
   const h = setup({ cells: (c) => { c.AK1 = 'Something else'; } });
-  const r = reply(await h.handleMatch(command()));
+  const r = reply(await h.submit());
   assert.match(r, /^Tab 1 isn't a match tab, or its layout has moved/);
   assert.match(r, /AK1 reads "Something else", expected "Left gym\\_id"/);
   assert.equal(h.posted.length, 0);
   assert.deepEqual(h.store.calls, [], 'the League DB is not read');
 });
 
+// ---- The check before submitting ---------------------------------------------
+
+test('/match submit first asks about streams and decks, with green Yes and red No, and reads nothing', async () => {
+  const h = setup();
+  h.failRead(new Error('the tab must not be read before Yes'));
+  const r = await h.handleMatch(command()) as CommandResult;
+  assert.equal(r.reply, CONFIRM_PROMPT);
+  assert.match(r.reply, /ongoing stream/);
+  assert.match(r.reply, /decks/);
+  const [yes, no] = r.components![0].components;
+  assert.deepEqual([yes.label, yes.style, yes.custom_id], ['Yes, submit', 3, `mconfirm:${SHEET_ID}:777`]);
+  assert.deepEqual([no.label, no.style, no.custom_id], ['No, cancel', 4, 'mabort']);
+  assert.equal(h.posted.length, 0);
+  assert.deepEqual(h.store.calls, []);
+});
+
+test('No cancels: the prompt says so, loses its buttons, and nothing is read, posted or written', async () => {
+  const h = setup();
+  h.failRead(new Error('the tab must not be read on No'));
+  const r = await h.handleAbort(press('mabort', CONFIRM_PROMPT, STAFF));
+  assert.deepEqual(r, { message: ABORTED });
+  assert.equal(h.posted.length, 0);
+  assert.deepEqual(h.store.calls, []);
+});
+
+test('Yes is staff only, and an unreadable Yes button asks to run the command again', async () => {
+  assert.deepEqual(
+    await setup({ staff: false }).handleConfirm(press(`mconfirm:${SHEET_ID}:777`, CONFIRM_PROMPT)),
+    { reply: 'Only staff can submit match sheets.' },
+  );
+  const r = await setup().handleConfirm(press('mconfirm:nope', CONFIRM_PROMPT));
+  assert.match(r.message!, /Run \/match submit again/);
+});
+
 // ---- The three outcomes ---------------------------------------------------------------
 
 test('a clean sheet saves at once, with no buttons, posts the record and points the submitter at it', async () => {
   const h = setup();
-  const r = await h.handleMatch(command());
+  const r = await h.submit();
   assert.equal(reply(r), `Saved as M0001. The record is in <#${OPS}>.`);
   assert.equal(typeof r, 'string', 'no buttons');
   assert.equal(h.announced.length, 1);
@@ -145,7 +188,7 @@ test('a clean sheet saves at once, with no buttons, posts the record and points 
 test('if the record post fails, the match stays saved and the reply carries the record', async () => {
   for (const o of [{ crashAt: 'match.log' }, { failPost: true }]) {
     const h = setup(o);
-    const r = reply(await h.handleMatch(command()));
+    const r = reply(await h.submit());
     assert.match(r, /^Match Sheet Submitted M0001\n/);
     assert.equal(h.store.tabs.matches[0].status, 'complete');
     assert.deepEqual(h.logged, ['M0001: the #bot-ops record post failed']);
@@ -154,7 +197,7 @@ test('if the record post fails, the match stays saved and the reply carries the 
 
 test('failures are posted publicly in #bot-ops and the submitter gets a pointer', async () => {
   const h = setup({ cells: (c) => { delete c.AO2; c.K21 = 'W'; c.M21 = 'W'; } });
-  const r = reply(await h.handleMatch(command()));
+  const r = reply(await h.submit());
   assert.equal(r, `Tab 1 wasn't saved: 2 problems to fix, listed in <#${OPS}>.`);
   assert.equal(h.posted.length, 1);
   assert.equal(h.posted[0].text, [
@@ -170,13 +213,13 @@ test('failures are posted publicly in #bot-ops and the submitter gets a pointer'
 
 test('if the #bot-ops post fails, the submitter\'s reply carries the failure list', async () => {
   const h = setup({ failPost: true, cells: (c) => { delete c.AO2; } });
-  assert.equal(reply(await h.handleMatch(command())), "**Match check: Phoenix vs Summit**\nTab 1 wasn't saved. Fix this on the sheet, then submit it again:\n\n- Week is blank");
+  assert.equal(reply(await h.submit()), "**Match check: Phoenix vs Summit**\nTab 1 wasn't saved. Fix this on the sheet, then submit it again:\n\n- Week is blank");
   assert.deepEqual(h.logged, ['the failure list failed to post in #bot-ops']);
 });
 
 test('warnings are posted with Save and Cancel; nothing is written until Save', async () => {
   const h = setup({ decks: false });
-  const r = reply(await h.handleMatch(command()));
+  const r = reply(await h.submit());
   assert.equal(r, `Tab 1 has 7 things to confirm before it's saved. Save or Cancel on the post in <#${OPS}>.`);
   assert.equal(h.posted.length, 1);
   assert.match(h.posted[0].text, /^\*\*Match check: Week 1, Phoenix vs Summit\*\*\nTab 1 has 7 things to confirm before it's saved:\n\n- New deck: Mega Lucario ex Lucario\n/);
@@ -189,7 +232,7 @@ test('warnings are posted with Save and Cancel; nothing is written until Save', 
 
 test('if the warnings post fails, the submitter gets the warnings and the buttons', async () => {
   const h = setup({ decks: false, failPost: true });
-  const r = await h.handleMatch(command());
+  const r = await h.submit();
   assert.equal(typeof r, 'object');
   const { reply: text, components } = r as CommandResult;
   assert.match(text, /^\*\*Match check: Week 1, Phoenix vs Summit\*\*\nTab 1 has 7 things to confirm/);
@@ -200,7 +243,7 @@ test('if the warnings post fails, the submitter gets the warnings and the button
 
 async function warned() {
   const h = setup({ decks: false });
-  await h.handleMatch(command());
+  await h.submit();
   const post = h.posted[0];
   const [saveId, cancelId] = buttonIds(post);
   return { h, post, saveId, cancelId };
@@ -239,7 +282,7 @@ test('the longest warnings post still fits with the record under it', async () =
 
 test('if the record fails under the warnings, the post still says who saved it', async () => {
   const h = setup({ decks: false, crashAt: 'match.log' });
-  await h.handleMatch(command());
+  await h.submit();
   const post = h.posted[0];
   const result = await h.handleSave(press(buttonIds(post)[0], post.text)) as ComponentResult;
   assert.equal(result.message, `${post.text}\nSaved by <@1300000000000000002>`);
@@ -312,7 +355,7 @@ test('Cancel says who cancelled, removes the buttons and writes nothing', async 
 test('a save that stops partway tells the submitter and posts in #bot-ops', async () => {
   const h = setup();
   h.store.appendGames = async () => { throw new Error('Sheets 500'); };
-  const r = reply(await h.handleMatch(command()));
+  const r = reply(await h.submit());
   assert.equal(r, 'The save stopped partway, so M0001 is pending. Submit the tab again to finish it.');
   assert.equal(h.posted[0].text, '**M0001 is pending.** The save of Week 1: Phoenix vs Summit stopped partway. Submit tab 1 again to finish it.');
   assert.equal(h.store.tabs.matches[0].status, 'pending');
@@ -320,7 +363,7 @@ test('a save that stops partway tells the submitter and posts in #bot-ops', asyn
 
 test('a failed announcement still saves, and the record says to post it by hand', async () => {
   const h = setup({ failAnnounce: true });
-  const r = reply(await h.handleMatch(command()));
+  const r = reply(await h.submit());
   assert.equal(r, `Saved as M0001. The record is in <#${OPS}>.`);
   assert.match(h.posted.at(-1)!.text, /Announcement: failed, post by hand/);
   assert.equal(h.store.tabs.matches[0].status, 'complete');
@@ -338,7 +381,7 @@ test('the week cap inside the save is reported, and nothing is saved', async () 
     } });
     return state;
   };
-  const r = reply(await h.handleMatch(command()));
+  const r = reply(await h.submit());
   assert.equal(r, 'S5 Regular W1 already has 1 matches, so nothing was saved. Check the season, stage and week cells.');
   assert.equal(h.store.tabs.matches.length, 0);
 });

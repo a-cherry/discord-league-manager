@@ -1,7 +1,10 @@
 // /match submit and its Save and Cancel buttons (Match Ingestion Plan:
 // "Command and flow"). Staff only, in #bot-ops (DISCORD_STAFF_CHANNEL_ID).
 //
-// The bot reads the tab, validates it against the League DB, and then:
+// The bot first asks the submitter, privately, to confirm there's no stream of
+// the match still going and that the decks on the sheet are the ones played.
+// No ends it there; Yes reads the tab, validates it against the League DB,
+// and then:
 //   failures       a public list in #bot-ops, and a pointer to it for the submitter
 //   warnings only  a public list in #bot-ops with Save and Cancel
 //   clean          saves at once and replies to the submitter
@@ -10,10 +13,12 @@
 // pending Save is kept in memory and the buttons work after a restart.
 import { postMessage, type ActionRow, type Member } from '../discord.js';
 import { serviceAccountEmail } from '../google.js';
-import type { CommandHandler, ComponentHandler, ComponentInteraction } from '../interactions.js';
+import type {
+  CommandHandler, CommandResult, ComponentHandler, ComponentInteraction,
+} from '../interactions.js';
 import { announceResult } from '../match/announce.js';
 import {
-  cancelButtonId, echo, escapeMarkdown, failurePost, matchHeading, parseSaveButtonId, recordPost, saveButtonId,
+  ABORT_BUTTON_ID, cancelButtonId, confirmButtonId, echo, escapeMarkdown, failurePost, matchHeading, parseConfirmButtonId, parseSaveButtonId, recordPost, saveButtonId,
   warningsPost, weekLabel, type GymScore,
 } from '../match/format.js';
 import { checkSentinels, parseMatch, type ParsedMatch, type Side } from '../match/parse.js';
@@ -85,6 +90,20 @@ export const realMatchDeps: MatchDeps = {
 // and the record, which with two 90-character gym names and a score change
 // runs to about 600 characters.
 export const WARNINGS_BUDGET = 1400;
+
+// The check before anything is read, shown only to the submitter.
+export const CONFIRM_PROMPT =
+  'Before this sheet is submitted: have you checked that there is no ongoing stream of this match, ' +
+  'and that the decks on the sheet are the decks the players actually used?';
+export const ABORTED = 'Cancelled. Nothing was submitted.';
+
+const confirmButtons = (link: SheetLink): ActionRow[] => [{
+  type: 1,
+  components: [
+    { type: 2, style: 3, label: 'Yes, submit', custom_id: confirmButtonId(link.spreadsheetId, link.gid) },
+    { type: 2, style: 4, label: 'No, cancel', custom_id: ABORT_BUTTON_ID },
+  ],
+}];
 
 type Checked =
   | { kind: 'reply'; reply: string }
@@ -220,8 +239,13 @@ export function matchHandlers(d: MatchDeps) {
     if (!gid) {
       return "That link doesn't say which tab to read (it has no #gid=). Open the match tab, copy the link from the address bar, and submit again.";
     }
-    const link = { spreadsheetId, gid };
+    return { reply: CONFIRM_PROMPT, components: confirmButtons({ spreadsheetId, gid }) };
+  };
 
+  // Yes on the confirm prompt: the submit itself.
+  async function submit(saver: Saver, link: SheetLink): Promise<string | CommandResult> {
+    const ops = d.opsChannelId();
+    const { spreadsheetId, gid } = link;
     const c = await check(link);
     if (c.kind === 'reply') return c.reply;
     const { errors, warnings, hash } = c.validation;
@@ -260,8 +284,8 @@ export function matchHandlers(d: MatchDeps) {
 
     // A clean sheet: the record is its own post, naming who submitted it, and
     // the submitter's reply only points at it.
-    const userId = interaction.member.user.id;
-    const out = await save({ guildId: interaction.guild_id, userId }, link, c);
+    const { userId } = saver;
+    const out = await save(saver, link, c);
     if (!out.saved) return out.reply;
     const record = recordPost({ ...out.saved, submittedBy: userId });
     if (!recordAllowed(out.saved.matchId)) return record;
@@ -272,7 +296,18 @@ export function matchHandlers(d: MatchDeps) {
       return record;
     }
     return `Saved as ${out.saved.matchId}. The record is in <#${ops}>.`;
+  }
+
+  // The prompt is replaced by what the submit says, with any buttons it has.
+  const handleConfirm: ComponentHandler = async (interaction) => {
+    if (!d.isStaff(interaction.member)) return { reply: 'Only staff can submit match sheets.' };
+    const link = parseConfirmButtonId(interaction.data.custom_id);
+    if (!link) return { message: "This button can't be read. Run /match submit again." };
+    const r = await submit({ guildId: interaction.guild_id, userId: interaction.member.user.id }, link);
+    return typeof r === 'string' ? { message: r } : { message: r.reply, components: r.components };
   };
+
+  const handleAbort: ComponentHandler = async () => ({ message: ABORTED });
 
   // Save on a warnings post. The buttons are already gone (see server.ts);
   // a result with only a reply puts them back.
@@ -305,13 +340,17 @@ export function matchHandlers(d: MatchDeps) {
     return { message: `${interaction.message.content}\nCancelled by <@${interaction.member.user.id}>. Nothing was saved.` };
   };
 
-  return { handleMatch, handleSave, handleCancel };
+  return { handleMatch, handleConfirm, handleAbort, handleSave, handleCancel };
 }
 
 const real = matchHandlers(realMatchDeps);
 export const handleMatch = real.handleMatch;
+export const handleMatchConfirm = real.handleConfirm;
+export const handleMatchAbort = real.handleAbort;
 export const handleMatchSave = real.handleSave;
 export const handleMatchCancel = real.handleCancel;
 
 // Shown in place of the Save and Cancel buttons while a press is worked on.
 export const MATCH_SAVING = '⏳ Checking the sheet and saving…';
+// Shown in place of Yes and No while the submit runs.
+export const MATCH_CHECKING = '⏳ Checking the sheet…';

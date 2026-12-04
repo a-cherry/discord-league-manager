@@ -12,7 +12,7 @@ Terms: The code uses the league’s own words. A “gym” is a team and a “tr
 | `/roster cancel-request` | Gym Leaders and Vice-Leaders | Withdraw a pending request |
 | `/gym rebrand`, `disband` | Gym Leaders | Request a new name, abbreviation and emote, or to disband (off-season only) |
 | `/gym cancel-request` | Gym Leaders | Withdraw a pending gym request |
-| `/match submit sheet:<link>` | Staff, in the staff channel | Check one match tab and save it to the League DB, then announce the result. Sheets with warnings get Save and Cancel buttons |
+| `/match submit sheet:<link>` | Staff, in the staff channel | Asks the submitter to confirm there's no ongoing stream and the decks are right, then checks one match tab and saves it to the League DB and announces the result. Sheets with warnings get Save and Cancel buttons |
 | `/ping` | Anyone | Check the bot is responding |
 
 Each request posts an approval card in the staff channel. When staff approve it, the bot updates the League DB, changes the members' Discord roles and announces the change.

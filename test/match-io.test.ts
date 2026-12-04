@@ -2,12 +2,14 @@
 // sheet reader, the results announcement and the button routing.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { handleMatchCancel, handleMatchSave, MATCH_SAVING } from '../src/commands/match.js';
+import {
+  handleMatchAbort, handleMatchCancel, handleMatchConfirm, handleMatchSave, MATCH_CHECKING, MATCH_SAVING,
+} from '../src/commands/match.js';
 import { handleDisbandButton } from '../src/commands/gym.js';
 import { componentRoute } from '../src/components.js';
 import type { Embed } from '../src/discord.js';
 import { announceResult } from '../src/match/announce.js';
-import { cancelButtonId, saveButtonId, type GymScore } from '../src/match/format.js';
+import { ABORT_BUTTON_ID, cancelButtonId, confirmButtonId, saveButtonId, type GymScore } from '../src/match/format.js';
 import { SheetAccessError, TabNotFound, readMatchTab } from '../src/match/sheet-reader.js';
 import { handleDecision } from '../src/roster/approval.js';
 import { CARD_PROCESSING } from '../src/roster/requests.js';
@@ -134,6 +136,14 @@ test('Save and Cancel route to the match handlers; Save shows the saving line at
     handler: handleMatchSave, pending: MATCH_SAVING,
   });
   assert.deepEqual(componentRoute(cancelButtonId(hash)), { handler: handleMatchCancel });
+});
+
+test('Yes and No on the submit check route to the match handlers; Yes shows the checking line at once', () => {
+  assert.deepEqual(componentRoute(confirmButtonId('1xaTNBCumylo92Q6-_DVXR-CQFw59i5BOu0Xf4aDS6fg', '777')), {
+    handler: handleMatchConfirm, pending: MATCH_CHECKING,
+  });
+  assert.deepEqual(componentRoute(ABORT_BUTTON_ID), { handler: handleMatchAbort });
+  assert.equal(componentRoute('mabortx'), undefined);
 });
 
 test('the existing buttons keep their routes, and anything else has none', () => {
