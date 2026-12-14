@@ -164,7 +164,19 @@ export function checkAdd(league: League, targetId: string, gym: Gym, role: strin
 
 export function checkOffSeason(league: League): string | undefined {
   if (!isInSeason(league.season, league.today)) return undefined;
-  return `Rebrands and disbands are off-season only.`;
+  return `Disbands are off-season only.`;
+}
+
+// A rebrand can be requested in season, but staff approve one only in special
+// cases: the card warns them, and the leader's reply says so.
+export function rebrandWarnings(league: League): string[] {
+  if (!isInSeason(league.season, league.today)) return [];
+  return ['**Rebrands are not allowed during the season. Approve only in special cases.**'];
+}
+
+export function rebrandNote(league: League): string | undefined {
+  if (!isInSeason(league.season, league.today)) return undefined;
+  return 'Rebrands during the season are approved only in special cases.';
 }
 
 // At most one pending rebrand or disband per gym, as a trainer has at most one pending request.
@@ -184,8 +196,6 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export function checkRebrand(
   league: League, gym: Gym, change: Record<string, string>, roleNames: string[], exceptRequestId?: string,
 ): string | undefined {
-  const offSeason = checkOffSeason(league);
-  if (offSeason) return offSeason;
   for (const { values: other } of league.gyms) {
     if (other.gym_id === gym.gym_id) continue;
     if ((other.status === 'active' || other.status === 'relegated') && same(other.name, change.name)) {
