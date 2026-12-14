@@ -10,7 +10,7 @@ Terms: The code uses the league’s own words. A “gym” is a team and a “tr
 |---|---|---|
 | `/roster add`, `remove`, `update-trainer` | Gym Leaders and Vice-Leaders | Request a roster change for their gym. Leadership changes and removing the Vice-Leader are the Leader's alone |
 | `/roster cancel-request` | Gym Leaders and Vice-Leaders | Withdraw a pending request |
-| `/gym rebrand`, `disband` | Gym Leaders | Request a new name, abbreviation and emote, or to disband (off-season only) |
+| `/gym rebrand`, `disband` | Gym Leaders | Request a new name, abbreviation and emote, or to disband (off-season only). An in-season rebrand warns staff on its card |
 | `/gym cancel-request` | Gym Leaders | Withdraw a pending gym request |
 | `/match submit sheet:<link>` | Staff, in the staff channel | Asks the submitter to confirm there's no ongoing stream and the decks are right, then checks one match tab and saves it to the League DB and announces the result. Sheets with warnings get Save and Cancel buttons |
 | `/ping` | Anyone | Check the bot is responding |

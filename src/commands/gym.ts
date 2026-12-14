@@ -1,7 +1,7 @@
 // /gym: rebrand and disband requests from a gym's leader (Roster Spec: "Commands").
 import { cachedRoles, escapeMarkdown, parseEmote, renderEmote, type ActionRow } from '../discord.js';
 import type { CommandHandler, CommandInteraction, ComponentHandler, ComponentResult } from '../interactions.js';
-import { checkDisband, checkRebrand, checkRequester } from '../roster/checks.js';
+import { checkDisband, checkRebrand, checkRequester, rebrandNote, rebrandWarnings } from '../roster/checks.js';
 import { loadLeague, type Gym } from '../roster/league.js';
 import { isGymRequest } from '../roster/requests.js';
 import { cancel, submit, type Requester } from '../roster/submit.js';
@@ -18,7 +18,7 @@ export const gymCommand = {
     {
       type: 1,
       name: 'rebrand',
-      description: "Request to change your gym's name, abbreviation and emote (off-season only)",
+      description: "Request to change your gym's name, abbreviation and emote",
       options: [
         { type: 3, name: 'name', description: 'The new gym name', required: true, max_length: NAME_MAX },
         {
@@ -75,6 +75,8 @@ const rebrand: CommandHandler = async (interaction) => {
       }
       return checkRebrand(league, gym, change, roleNames);
     },
+    warnings: (league) => rebrandWarnings(league),
+    note: (league) => rebrandNote(league),
   });
 };
 

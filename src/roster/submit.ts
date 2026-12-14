@@ -4,7 +4,7 @@ import type { CommandResult } from '../interactions.js';
 import { withLock } from '../locks.js';
 import { appendRows, updateRows, type SheetRow } from '../sheet-rows.js';
 import { crashPoint } from './approval.js';
-import { checkRequester, leadershipFor, removeWarnings, type Leadership } from './checks.js';
+import { checkRequester, leadershipFor, rebrandWarnings, removeWarnings, type Leadership } from './checks.js';
 import { findGym, findTrainer, gymName, loadLeague, rememberRequest, requestInfo, type Gym, type League, type Trainer } from './league.js';
 import {
   cardText, closeApprovalCard, describeChange, gymMention, isGymRequest, newRequest, postApprovalCard, postStaffNotice,
@@ -24,6 +24,8 @@ export interface Submission {
   change: (league: League) => Record<string, string> | string;
   check: (league: League, gym: Gym, change: Record<string, string>) => string | undefined;
   warnings?: (league: League, gym: Gym) => string[];
+  // A line added to the requester's reply, e.g. that an in-season rebrand is rarely approved.
+  note?: (league: League) => string | undefined;
   // The target's name on the card; left out for a rebrand or disband.
   targetName?: (target: Trainer | undefined) => string;
 }
@@ -46,11 +48,13 @@ export async function submit(requester: Requester, s: Submission): Promise<strin
     const req = newRequest(league, s.type, requester.id, s.targetId, checked.gym.gym_id, change);
     await appendRows('rosterRequests', [req]);
     rememberRequest(req);
-    return { req, gymName: checked.gym.name, warnings: s.warnings?.(league, checked.gym) ?? [], target };
+    return {
+      req, gymName: checked.gym.name, warnings: s.warnings?.(league, checked.gym) ?? [], note: s.note?.(league), target,
+    };
   });
   if (typeof result === 'string') return result;
 
-  const { req, warnings, target } = result;
+  const { req, warnings, note, target } = result;
   let gym = escapeMarkdown(result.gymName); // the plain name, if the role lookup fails
   try {
     gym = await gymMention(requester.guildId, result.gymName);
@@ -62,7 +66,7 @@ export async function submit(requester: Requester, s: Submission): Promise<strin
   }
   const change = describeChange(req, gym);
   return {
-    reply: `Request ${req.request_id} submitted: ${change}. Staff will review it.`,
+    reply: `Request ${req.request_id} submitted: ${change}. Staff will review it.${note ? `\n${note}` : ''}`,
     publicMessage: `**Transfer Request**: ${change}`,
   };
 }
@@ -100,7 +104,10 @@ export async function repostCard(guildId: string, requestId: string): Promise<st
       const member = await getMember(guildId, req.target);
       name = member ? displayName(member) : findTrainer(league, req.target)?.server_nickname || req.target;
     }
-    const warnings = req.type === 'remove' && gym ? removeWarnings(league, req.target, gym) : [];
+    const warnings =
+      req.type === 'remove' && gym ? removeWarnings(league, req.target, gym)
+      : req.type === 'rebrand' ? rebrandWarnings(league)
+      : [];
     await postApprovalCard(cardText(req, mentionText, name, warnings), requestId);
     return `Reposted the staff card for ${requestId}.`;
   });
