@@ -4,7 +4,7 @@ import type { CommandResult } from '../interactions.js';
 import { withLock } from '../locks.js';
 import { appendRows, updateRows, type SheetRow } from '../sheet-rows.js';
 import { crashPoint } from './approval.js';
-import { checkRequester, leadershipFor, rebrandWarnings, removeWarnings, type Leadership } from './checks.js';
+import { addWarnings, checkRequester, leadershipFor, rebrandWarnings, removeWarnings, type Leadership } from './checks.js';
 import { findGym, findTrainer, gymName, loadLeague, rememberRequest, requestInfo, type Gym, type League, type Trainer } from './league.js';
 import {
   cardText, closeApprovalCard, describeChange, gymMention, isGymRequest, newRequest, postApprovalCard, postStaffNotice,
@@ -105,7 +105,8 @@ export async function repostCard(guildId: string, requestId: string): Promise<st
       name = member ? displayName(member) : findTrainer(league, req.target)?.server_nickname || req.target;
     }
     const warnings =
-      req.type === 'remove' && gym ? removeWarnings(league, req.target, gym)
+      req.type === 'add' && gym ? addWarnings(league, req.target, gym)
+      : req.type === 'remove' && gym ? removeWarnings(league, req.target, gym)
       : req.type === 'rebrand' ? rebrandWarnings(league)
       : [];
     await postApprovalCard(cardText(req, mentionText, name, warnings), requestId);

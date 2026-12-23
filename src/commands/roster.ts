@@ -2,7 +2,7 @@
 import { displayName, type Member } from '../discord.js';
 import type { CommandHandler, CommandInteraction } from '../interactions.js';
 import { isStaff } from '../roster/approval.js';
-import { checkAdd, checkRemove, checkUpdate, removeWarnings } from '../roster/checks.js';
+import { addWarnings, checkAdd, checkRemove, checkUpdate, removeWarnings } from '../roster/checks.js';
 import { findTrainer, mention, type League, type Trainer } from '../roster/league.js';
 import { leadershipTitle, playerOrCoach } from '../roster/requests.js';
 import { cancel, repostCard, submit, type Requester } from '../roster/submit.js';
@@ -119,6 +119,7 @@ const add: CommandHandler = async (interaction) => {
     targetName: targetName(interaction, targetId),
     change: () => ({ role }),
     check: (league, gym) => checkAdd(league, targetId, gym, role),
+    warnings: (league, gym) => addWarnings(league, targetId, gym),
   });
 };
 

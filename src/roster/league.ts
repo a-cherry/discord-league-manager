@@ -52,6 +52,8 @@ export const mention = (discordId: string) => `<@${discordId}>`;
 export interface SeasonMoves {
   gyms: string[]; // gym_ids the trainer has been on since the start date, in order
   left: Map<string, string>; // gym_id -> date (YYYY-MM-DD) they last left it this season
+  syncedOff: string; // gym_id the nightly sync took them off, if that was their latest move, else ''
+  rejoined: string; // gym_id they left and came back to this season, else ''
 }
 
 // From Roster history: their gym at the start date, plus every gym joined or left
@@ -66,14 +68,20 @@ export function seasonMoves(league: League, discordId: string, start: string): S
   let atStart = '';
   const joined: string[] = [];
   const left = new Map<string, string>();
+  let syncedOff = '';
+  let rejoined = '';
   for (const r of rows) {
     const date = r.timestamp.slice(0, 10);
     if (r.source === 'import' || date < start) {
       atStart = r.after_gym_id;
       continue;
     }
+    if (r.after_gym_id !== r.before_gym_id) {
+      syncedOff = r.source === 'sync' ? r.before_gym_id : '';
+      if (left.has(r.after_gym_id)) rejoined = r.after_gym_id;
+    }
     if (r.after_gym_id && r.after_gym_id !== r.before_gym_id) joined.push(r.after_gym_id);
     if (r.before_gym_id && r.before_gym_id !== r.after_gym_id) left.set(r.before_gym_id, date);
   }
-  return { gyms: [...new Set([atStart, ...joined].filter(Boolean))], left };
+  return { gyms: [...new Set([atStart, ...joined].filter(Boolean))], left, syncedOff, rejoined };
 }
