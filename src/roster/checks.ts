@@ -74,11 +74,15 @@ export function checkTargetStatus(league: League, targetId: string): string | un
   return undefined;
 }
 
-// In season only: no rejoining a gym left since the start date, and at most one switch.
+// In season only: no rejoining a gym left since the start date, and at most one
+// transfer. The exception is the gym the nightly sync just took them off: they
+// can always rejoin it, which uses the transfer. If it was already used, staff
+// decide, and the card warns them (addWarnings).
 export function checkSeasonMoves(league: League, targetId: string, gym: Gym): string | undefined {
   const { season, today } = league;
   if (!season || today < season.start || today > season.end) return undefined;
   const moves = seasonMoves(league, targetId, season.start);
+  if (moves.syncedOff === gym.gym_id) return undefined;
   const leftOn = moves.left.get(gym.gym_id);
   if (leftOn) {
     return `${mention(targetId)} left ${escapeMarkdown(gym.name)} on ${formatDate(leftOn)}, so they can't rejoin it until season ${season.season} ends.`;
@@ -87,7 +91,23 @@ export function checkSeasonMoves(league: League, targetId: string, gym: Gym): st
     const names = moves.gyms.map((id) => escapeMarkdown(gymName(league, id))).join(', ');
     return `${mention(targetId)} has already switched gyms in season ${season.season} (${names}).`;
   }
+  if (moves.rejoined) {
+    return `${mention(targetId)} used their season ${season.season} transfer to rejoin ${escapeMarkdown(gymName(league, moves.rejoined))}, so they can't join another gym until the season ends.`;
+  }
   return undefined;
+}
+
+// Card warnings for an add: rejoining after a sync removal uses, or goes past,
+// the season's one transfer.
+export function addWarnings(league: League, targetId: string, gym: Gym): string[] {
+  const { season, today } = league;
+  if (!season || !isInSeason(season, today)) return [];
+  const moves = seasonMoves(league, targetId, season.start);
+  if (moves.syncedOff !== gym.gym_id) return [];
+  if (moves.gyms.length > 1 || moves.rejoined) {
+    return [`${mention(targetId)} already used their season ${season.season} transfer. The rules don't permit this rejoin, so approving it is an exception.`];
+  }
+  return [`Approving this rejoin uses ${mention(targetId)}'s season ${season.season} transfer.`];
 }
 
 // Counts the gym's current non-playing trainers, other than the target.
