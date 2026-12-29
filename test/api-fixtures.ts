@@ -33,7 +33,7 @@ await saveMatch(
     plan: checked.plan!, spreadsheetId: SHEET_ID, gid: TAB_GID, submittedBy: '1300000000000000001',
     gyms: { left: { name: 'Phoenix', emote: '' }, right: { name: 'Summit', emote: '' } },
   },
-  { store, rebuildViews: async () => {}, announce: async () => {}, now: () => SAVED_AT, log: () => {} },
+  { store, rebuildViews: async () => {}, announce: async () => {}, report: async () => {}, now: () => SAVED_AT, log: () => {} },
 );
 
 // As readTabs gives them: every cell a string, typed values included.

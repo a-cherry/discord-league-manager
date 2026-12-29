@@ -43,18 +43,20 @@ const logPath = (path: string) => path.replace(/^(\/webhooks\/\d+\/)[^/]+/, '$1<
 // typed: no bold, masked links or fake mentions.
 export const escapeMarkdown = (text: string) => text.replace(/[\\*_~`|<>[\]()]/g, '\\$&');
 
+// A FormData body is sent as is (multipart, for file uploads); any other body as JSON.
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const token = process.env.DISCORD_BOT_TOKEN;
   if (!token) throw new Error('DISCORD_BOT_TOKEN is not set');
+  const form = body instanceof FormData;
 
   for (let waits = 0; ; waits++) {
     const res = await fetch(`${API}${path}`, {
       method,
       headers: {
         Authorization: `Bot ${token}`,
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(body === undefined || form ? {} : { 'Content-Type': 'application/json' }),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : form ? body : JSON.stringify(body),
       signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
     });
 
@@ -193,6 +195,22 @@ export interface Embed {
 }
 export const postEmbed = (channelId: string, embed: Embed) =>
   call('POST', `/channels/${channelId}/messages`, { embeds: [embed], allowed_mentions: { parse: [] } });
+
+// A message with one file attached, e.g. the #battle-reports image. Needs
+// Attach Files in the channel. No mention pings.
+export interface Upload {
+  name: string;
+  data: Uint8Array<ArrayBuffer>;
+  type: string;
+}
+export function postFile(channelId: string, content: string, file: Upload) {
+  const form = new FormData();
+  form.append('payload_json', JSON.stringify({
+    content, allowed_mentions: { parse: [] }, attachments: [{ id: 0, filename: file.name }],
+  }));
+  form.append('files[0]', new Blob([file.data], { type: file.type }), file.name);
+  return call('POST', `/channels/${channelId}/messages`, form);
+}
 
 // For a message that lists many members, e.g. the import report: no mention pings.
 export const postSilentMessage = (channelId: string, content: string) =>

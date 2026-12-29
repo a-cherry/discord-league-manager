@@ -14,17 +14,20 @@
     "import": "tsx scripts/import.ts",
     "sync-names": "tsx scripts/sync-names.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p test",
-    "capture-match-fixtures": "tsx scripts/capture-match-fixtures.ts"
+    "capture-match-fixtures": "tsx scripts/capture-match-fixtures.ts",
+    "report-image": "tsx scripts/report-image-smoke.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "discord-interactions": "^4.4.0",
     "dotenv": "^18.0.9",
     "express": "^5.3.0",
-    "googleapis": "^188.0.0"
+    "googleapis": "^188.0.0",
+    "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",

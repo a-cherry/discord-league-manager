@@ -6,3 +6,4 @@ dist/
 assets/logos-original/
 # Working docs for agents building in this repo; not published.
 docs/
+report-smoke/

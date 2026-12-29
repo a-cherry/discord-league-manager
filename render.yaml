@@ -46,6 +46,8 @@ services:
         sync: false
       - key: DISCORD_MATCH_RESULTS_ANNOUNCEMENTS_CHANNEL_ID
         sync: false
+      - key: DISCORD_BATTLE_REPORTS_CHANNEL_ID
+        sync: false
       - key: GOOGLE_SERVICE_ACCOUNT_KEY_B64
         sync: false
       - key: GOOGLE_LEAGUE_DB_ID

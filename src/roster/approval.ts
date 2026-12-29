@@ -144,12 +144,12 @@ function claimChange(req: RosterRequest, gym: Gym): string {
 // member's role) or announce, throws once at each, as a failed Sheets or
 // Discord call would. Match saves add match.decks, match.pending,
 // match.delete, match.rosters, match.games, match.finalize, match.views,
-// match.announce and match.log (see src/match/save.ts).
+// match.announce, match.report and match.log (see src/match/save.ts).
 const failed = new Set<string>();
 export type CrashPoint =
   | 'claimed' | 'history' | 'written' | 'approved' | 'recovery' | 'card' | 'views' | 'role' | 'announce'
   | 'match.decks' | 'match.pending' | 'match.delete' | 'match.rosters' | 'match.games' | 'match.finalize'
-  | 'match.views' | 'match.announce' | 'match.log';
+  | 'match.views' | 'match.announce' | 'match.report' | 'match.log';
 export function crashPoint(point: CrashPoint): void {
   if (process.env.GGB_CRASH_AT === point) {
     console.error(`GGB_CRASH_AT=${point}: stopping the bot mid-approval`);

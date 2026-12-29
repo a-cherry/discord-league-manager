@@ -16,7 +16,8 @@ import { serviceAccountEmail } from '../google.js';
 import type {
   CommandHandler, CommandResult, ComponentHandler, ComponentInteraction,
 } from '../interactions.js';
-import { announceResult } from '../match/announce.js';
+import { announceResult, postBattleReport } from '../match/announce.js';
+import { battleReportImage } from '../match/report-image.js';
 import {
   ABORT_BUTTON_ID, cancelButtonId, confirmButtonId, echo, escapeMarkdown, failurePost, matchHeading, parseConfirmButtonId, parseSaveButtonId, recordPost, saveButtonId,
   warningsPost, weekLabel, type GymScore,
@@ -59,6 +60,8 @@ export interface MatchDeps {
   // A public post in #bot-ops.
   postOps: (text: string, components?: ActionRow[]) => Promise<void>;
   announce: (guildId: string, left: GymScore, right: GymScore) => Promise<void>;
+  // Exports the tab's report image and posts it to #battle-reports.
+  report: (guildId: string, link: SheetLink, left: GymScore, right: GymScore) => Promise<void>;
   rebuildViews: () => Promise<void>;
   serviceAccountEmail: () => string;
   sequenceRules: () => 'fail' | 'warn';
@@ -79,6 +82,7 @@ export const realMatchDeps: MatchDeps = {
   store: sheetsMatchStore,
   postOps: async (text, components) => { await postMessage(opsChannelId(), text, components); },
   announce: (guildId, left, right) => announceResult(guildId, left, right),
+  report: async (guildId, link, left, right) => postBattleReport(guildId, left, right, await battleReportImage(link)),
   rebuildViews,
   serviceAccountEmail,
   sequenceRules: () => (process.env.GGB_SEQUENCE_RULES === 'warn' ? 'warn' : 'fail'),
@@ -184,6 +188,7 @@ export function matchHandlers(d: MatchDeps) {
           store: d.store,
           rebuildViews: d.rebuildViews,
           announce: (left, right) => d.announce(saver.guildId, left, right),
+          report: (left, right) => d.report(saver.guildId, link, left, right),
           log: d.log,
           crash: d.crash,
         },

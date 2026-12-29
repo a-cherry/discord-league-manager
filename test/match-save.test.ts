@@ -34,18 +34,20 @@ const input = (plan = examplePlan(), v: Partial<SaveInput> = {}): SaveInput => (
 
 function harness(store = new FakeMatchStore(league())) {
   const announced: [GymScore, GymScore][] = [];
+  const reported: [GymScore, GymScore][] = [];
   const logged: string[] = [];
   let views = 0;
   const deps = (crashAt?: CrashPoint, extra: Partial<SaveDeps> = {}): SaveDeps => ({
     store,
     rebuildViews: async () => { views++; },
     announce: async (l, r) => { announced.push([l, r]); },
+    report: async (l, r) => { reported.push([l, r]); },
     crash: (p) => { if (p === crashAt) throw new Error(`stopped at ${p}`); },
     now: () => NOW,
     log: (message) => logged.push(message),
     ...extra,
   });
-  return { store, deps, announced, logged, views: () => views };
+  return { store, deps, announced, reported, logged, views: () => views };
 }
 
 // The four tabs' contents, for comparing two stores.
@@ -331,4 +333,48 @@ test('a no-Trainer (//) game saves blank Trainers and decks, and adds no blank d
     match_id: 'M0001', game_number: 11, trainer_left: '', deck_left: '',
     result_left: 'DQL', result_right: 'DQW', deck_right: '', trainer_right: '',
   });
+});
+
+// ---- The battle report (step 8b) ----------------------------------------------
+
+test('the battle report posts on the first save, left gym first, after the announcement', async () => {
+  const h = harness();
+  const order: string[] = [];
+  const result = await saveMatch(input(), h.deps(undefined, {
+    announce: async () => { order.push('announce'); },
+    report: async (l, r) => { order.push('report'); h.reported.push([l, r]); },
+  }));
+  assert.equal(result.kind === 'saved' && result.report, 'posted');
+  assert.deepEqual(order, ['announce', 'report']);
+  assert.deepEqual(h.reported.map(([l, r]) => [l.name, r.name]), [['Phoenix', 'Summit']]);
+});
+
+test('a resubmit of a complete match posts no battle report, even with a new score', async () => {
+  const h = harness();
+  await saveMatch(input(), h.deps());
+  const plan = examplePlan();
+  const again = await saveMatch(input({ ...plan, score: { left: 8, right: 10 } }), h.deps());
+  assert.equal(again.kind === 'saved' && again.report, 'resubmit');
+  assert.equal(h.reported.length, 1);
+  assert.equal(h.announced.length, 2, 'the score change is still announced');
+});
+
+test('finishing a save left pending posts the battle report', async () => {
+  const h = harness();
+  await assert.rejects(saveMatch(input(), h.deps('match.games')), SavePending);
+  const result = await saveMatch(input(), h.deps());
+  assert.equal(result.kind === 'saved' && result.replaced, true);
+  assert.equal(result.kind === 'saved' && result.report, 'posted');
+  assert.equal(h.reported.length, 1);
+});
+
+test('a failed battle report is logged and the match stays complete', async () => {
+  for (const extra of [{ report: async () => { throw new Error('export 500'); } }, {}]) {
+    const h = harness();
+    const result = await saveMatch(input(), h.deps(extra.report ? undefined : 'match.report', extra));
+    assert.equal(result.kind === 'saved' && result.report, 'failed');
+    assert.equal(result.kind === 'saved' && result.announcement, 'posted');
+    assert.equal(h.store.tabs.matches[0].status, 'complete');
+    assert.ok(h.logged.includes('M0001: the battle report failed'));
+  }
 });

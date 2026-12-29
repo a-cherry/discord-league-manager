@@ -35,7 +35,7 @@ const RETRY = {
   shouldRetry,
 };
 
-let clients: { sheets: sheets_v4.Sheets } | undefined;
+let clients: { sheets: sheets_v4.Sheets; auth: InstanceType<typeof google.auth.GoogleAuth> } | undefined;
 
 function getClients() {
   if (clients) return clients;
@@ -48,11 +48,20 @@ function getClients() {
   const options = { auth, timeout: CALL_TIMEOUT_MS, retryConfig: RETRY };
   clients = {
     sheets: google.sheets({ version: 'v4', ...options }),
+    auth,
   };
   return clients;
 }
 
 export const getSheets = () => getClients().sheets;
+
+// A bearer token for Google calls the Sheets client doesn't cover, such as a
+// tab's PDF export. The client caches it and refreshes it before it expires.
+export async function accessToken(): Promise<string> {
+  const token = await getClients().auth.getAccessToken();
+  if (!token) throw new Error('The service account returned no access token');
+  return token;
+}
 
 // The service account's email, which staff share a match workbook with.
 export function serviceAccountEmail(): string {

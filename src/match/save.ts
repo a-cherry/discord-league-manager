@@ -12,17 +12,20 @@
 //   7. rebuild views                match.views
 // and after the lock:
 //   8. announce, if the rule says   match.announce
+//   8b. battle report, first save   match.report
 // The caller then posts the #bot-ops record (step 9, match.log), since where
 // it goes depends on whether the save came from a warnings post.
 // The status column is the crash safety: until step 6 the match is pending
 // and views ignore it; a re-submit finds it by identity and replays 3 to 6.
 // Each crash point runs right after its step's write, so GGB_CRASH_AT stops
 // the bot with that write landed, and GGB_FAIL_AT fails as if the call had
-// errored after landing. For 7 and 8 it runs before the call.
+// errored after landing. For 7, 8 and 8b it runs before the call.
 import { withLock } from '../locks.js';
 import { crashPoint, type CrashPoint } from '../roster/approval.js';
 import type { RowInput, SheetRow } from '../sheet-rows.js';
-import { type AnnouncementOutcome, type GymScore, type PriorMatch, type SavedMatch, shouldAnnounce } from './format.js';
+import {
+  type AnnouncementOutcome, type GymScore, type PriorMatch, type ReportOutcome, type SavedMatch, isFirstSave, shouldAnnounce,
+} from './format.js';
 import { deckMatcher, type Side } from './parse.js';
 import type { MatchStore } from './store.js';
 import { type SavePlan, otherCompleteInWeek, sameMatch } from './validate.js';
@@ -40,6 +43,8 @@ export interface SaveDeps {
   rebuildViews: () => Promise<void>;
   // Posts the results embed, winner first; left and right as on the sheet.
   announce: (left: GymScore, right: GymScore) => Promise<void>;
+  // Exports the report image and posts it to #battle-reports; left and right as on the sheet.
+  report: (left: GymScore, right: GymScore) => Promise<void>;
   crash?: (point: CrashPoint) => void;
   now?: () => Date;
   lockWaitMs?: number;
@@ -47,7 +52,9 @@ export interface SaveDeps {
 }
 
 export type SaveResult =
-  | (SavedMatch & { kind: 'saved'; announcement: AnnouncementOutcome; viewsFailed: boolean; prior?: PriorMatch })
+  | (SavedMatch & {
+      kind: 'saved'; announcement: AnnouncementOutcome; report: ReportOutcome; viewsFailed: boolean; prior?: PriorMatch;
+    })
   | { kind: 'week-full'; count: number }
   | { kind: 'duplicate'; matchIds: string[] };
 
@@ -91,7 +98,19 @@ export async function saveMatch(input: SaveInput, deps: SaveDeps): Promise<SaveR
       announcement = 'failed';
     }
   }
-  return { kind: 'saved', ...saved, prior, announcement, viewsFailed: locked.viewsFailed };
+  // 8b. The battle report, after the announcement so results go out first.
+  let report: ReportOutcome = 'resubmit';
+  if (isFirstSave(prior)) {
+    try {
+      crash('match.report');
+      await deps.report(left, right);
+      report = 'posted';
+    } catch (err) {
+      log(`${saved.matchId}: the battle report failed`, err);
+      report = 'failed';
+    }
+  }
+  return { kind: 'saved', ...saved, prior, announcement, report, viewsFailed: locked.viewsFailed };
 }
 
 type Locked =
