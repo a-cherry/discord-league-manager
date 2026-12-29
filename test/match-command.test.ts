@@ -5,7 +5,7 @@ import type { ActionRow } from '../src/discord.js';
 import type { CommandInteraction, CommandResult, ComponentInteraction, ComponentResult } from '../src/interactions.js';
 import type { GymScore } from '../src/match/format.js';
 import type { MatchCells } from '../src/match/parse.js';
-import { SheetAccessError, TabNotFound, fitsMatchLayout, parseSheetLink } from '../src/match/sheet-reader.js';
+import { SheetAccessError, TabNotFound, fitsMatchLayout, parseSheetLink, type SheetLink } from '../src/match/sheet-reader.js';
 import { exampleMatch, league } from './fixtures.js';
 import { FakeMatchStore } from './match-store-fake.js';
 
@@ -21,7 +21,7 @@ const DECKS = [
 interface Posted { text: string; components?: ActionRow[] }
 
 function setup(o: {
-  cells?: (c: MatchCells) => void; decks?: boolean; staff?: boolean; failPost?: boolean; failAnnounce?: boolean; crashAt?: string;
+  cells?: (c: MatchCells) => void; decks?: boolean; staff?: boolean; failPost?: boolean; failAnnounce?: boolean; failReport?: boolean; crashAt?: string;
 } = {}) {
   const store = new FakeMatchStore(league());
   if (o.decks !== false) store.tabs.decks.push(...DECKS.map((name) => ({ name, active: true })));
@@ -30,6 +30,7 @@ function setup(o: {
   o.cells?.(cells);
   const posted: Posted[] = [];
   const announced: [GymScore, GymScore][] = [];
+  const reported: { link: SheetLink; left: string; right: string }[] = [];
   const logged: string[] = [];
   let readError: Error | undefined;
   const deps: MatchDeps = {
@@ -49,6 +50,10 @@ function setup(o: {
       if (o.failAnnounce) throw new Error('Missing Access');
       announced.push([l, r]);
     },
+    report: async (_g, link, l, r) => {
+      if (o.failReport) throw new Error('export 500');
+      reported.push({ link, left: l.name, right: r.name });
+    },
     rebuildViews: async () => {},
     serviceAccountEmail: () => 'ggb-bot@example.iam.gserviceaccount.com',
     sequenceRules: () => 'fail',
@@ -65,7 +70,7 @@ function setup(o: {
     return r.components ? { reply: r.message!, components: r.components } : r.message ?? r.reply!;
   };
   return {
-    ...handlers, submit, store, posted, announced, logged,
+    ...handlers, submit, store, posted, announced, reported, logged,
     editCells: (f: (c: MatchCells) => void) => { cells = structuredClone(cells); f(cells); },
     failRead: (err: Error) => (readError = err),
   };
@@ -180,8 +185,10 @@ test('a clean sheet saves at once, with no buttons, posts the record and points 
     'Week 1: Summit 10-9 Phoenix',
     `Submitted by <@${STAFF}>`,
     'Announcement: posted',
+    'Battle report: posted',
     'W1: 1 match saved',
   ].join('\n')]);
+  assert.deepEqual(h.reported, [{ link: { spreadsheetId: SHEET_ID, gid: '777' }, left: 'Phoenix', right: 'Summit' }]);
   assert.equal(h.store.tabs.matches[0].status, 'complete');
 });
 
@@ -259,6 +266,7 @@ test('Save on an unchanged sheet saves as whoever pressed it, with the record un
     'Match Sheet Submitted M0001',
     'Week 1: Summit 10-9 Phoenix',
     'Announcement: posted',
+    'Battle report: posted',
     'W1: 1 match saved',
   ].join('\n'));
   assert.equal(result.reply, undefined, 'no private reply');
@@ -276,7 +284,7 @@ test('the longest warnings post still fits with the record under it', async () =
   const longest = warningsPost(heading, '16', many, WARNINGS_BUDGET);
   const record = 'Saved by <@1300000000000000002>\n---\nMatch Sheet Resubmitted M0014\nPlayoff Week 12: ' +
     `${'x'.repeat(90)} 10-9 ${'y'.repeat(90)}\nScore changed: ${'x'.repeat(90)} 9 to 10, ${'y'.repeat(90)} 10 to 9\n` +
-    'Announcement: not needed, score unchanged\nPlayoff W12: 16 matches saved';
+    'Announcement: not needed, score unchanged\n**Battle report: failed, post by hand**\nPlayoff W12: 16 matches saved';
   assert.ok(`${longest}\n${record}`.length <= 2000, `${longest.length + record.length + 1}`);
 });
 
@@ -332,7 +340,9 @@ test('a second Save press replaces the match with the same data and does not re-
   const second = await h.handleSave(press(saveId, post.text)) as ComponentResult;
   assert.match(second.message!, /\nMatch Sheet Resubmitted M0001\n/);
   assert.match(second.message!, /Announcement: not needed, score unchanged/);
+  assert.match(second.message!, /Battle report: not needed, posted on the first save/);
   assert.equal(h.announced.length, 1);
+  assert.equal(h.reported.length, 1);
   assert.equal(h.store.tabs.games.length, 19);
 });
 
@@ -366,6 +376,15 @@ test('a failed announcement still saves, and the record says to post it by hand'
   const r = reply(await h.submit());
   assert.equal(r, `Saved as M0001. The record is in <#${OPS}>.`);
   assert.match(h.posted.at(-1)!.text, /Announcement: failed, post by hand/);
+  assert.equal(h.store.tabs.matches[0].status, 'complete');
+});
+
+test('a failed battle report still saves, and the record says to post it by hand', async () => {
+  const h = setup({ failReport: true });
+  const r = reply(await h.submit());
+  assert.equal(r, `Saved as M0001. The record is in <#${OPS}>.`);
+  assert.ok(h.posted.at(-1)!.text.split('\n').includes('**Battle report: failed, post by hand**'));
+  assert.equal(h.announced.length, 1);
   assert.equal(h.store.tabs.matches[0].status, 'complete');
 });
 

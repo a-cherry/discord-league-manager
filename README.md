@@ -12,7 +12,7 @@ Terms: The code uses the league’s own words. A “gym” is a team and a “tr
 | `/roster cancel-request` | Gym Leaders and Vice-Leaders | Withdraw a pending request |
 | `/gym rebrand`, `disband` | Gym Leaders | Request a new name, abbreviation and emote, or to disband (off-season only). An in-season rebrand warns staff on its card |
 | `/gym cancel-request` | Gym Leaders | Withdraw a pending gym request |
-| `/match submit sheet:<link>` | Staff, in the staff channel | Asks the submitter to confirm there's no ongoing stream and the decks are right, then checks one match tab and saves it to the League DB and announces the result. Sheets with warnings get Save and Cancel buttons |
+| `/match submit sheet:<link>` | Staff, in the staff channel | Asks the submitter to confirm there's no ongoing stream and the decks are right, then checks one match tab and saves it to the League DB and announces the result. On a match's first save it also posts an image of the match report to #battle-reports. Sheets with warnings get Save and Cancel buttons |
 | `/ping` | Anyone | Check the bot is responding |
 
 Each request posts an approval card in the staff channel. When staff approve it, the bot updates the League DB, changes the members' Discord roles and announces the change.
@@ -44,6 +44,7 @@ flowchart LR
 - **One process, in-memory locks, startup recovery.** An approval touches several systems, so work is serialized and an approval interrupted by a restart is finished on the next start.
 - **Retries depend on the failure.** Appends and row deletes are never retried after a timeout, because a retry could write the row twice or delete the rows that moved up.
 - **Match sheets never read the database directly.** A staff-only reference sheet sits between them.
+- **The match report image is made in a separate process.** Sheets has no image export, so the bot exports the tab's report cells (`REPORT_RANGE` in `src/match/report-image.ts`) as a one-page PDF and turns that into a PNG in a short-lived child process. Drawing the PDF takes about 270 MB at its peak, which Node wouldn't give back inside the bot, so the bot itself stays under 200 MB. Only one render runs at a time.
 - **The API answers from memory.** The Sheets read quota is 60 reads a minute, shared with every command. So the API reads its eight tabs once a minute, keeps the last good copy if a read fails, and never calls Google for a request. After 10 failed reads in a row, the staff channel gets one alert, and another when reads recover.
 
 ## Project layout
@@ -54,7 +55,7 @@ src/
   interactions.ts    Deferred replies and button handling
   commands/          Slash command definitions and handlers (index.ts lists them)
   roster/            Roster requests: checks, approval cards, approval, Discord roles, recovery
-  match/             Match sheets: parse, validate, save, announce (pure modules have no I/O)
+  match/             Match sheets: parse, validate, save, announce, report image (pure modules have no I/O)
   api/               PokeTracker API: router, keys, snapshot; map/ turns tabs into responses (pure)
   schema.ts          League DB tabs and columns
   sheet-rows.ts      Typed reads and writes of League DB rows
@@ -91,6 +92,7 @@ Requires Node 22 or later, a Discord application and test server, and a Google C
     | `DISCORD_STAFF_CHANNEL_ID` | Where approval cards and staff notices go (#bot-ops). `/match submit` runs here and posts its failure lists, warnings and record posts here |
     | `DISCORD_TRANSFER_ANNOUNCEMENTS_CHANNEL_ID` | Where approved roster changes are announced |
     | `DISCORD_MATCH_RESULTS_ANNOUNCEMENTS_CHANNEL_ID` | Where match results are announced |
+    | `DISCORD_BATTLE_REPORTS_CHANNEL_ID` | Where the match report image is posted (#battle-reports) |
     | `DISCORD_STAFF_ROLE_IDS` | Comma-separated IDs of the roles allowed to approve and reject requests |
     | `GOOGLE_SERVICE_ACCOUNT_KEY_B64` | The service account key, base64-encoded: `base64 -i key.json` |
     | `GOOGLE_LEAGUE_DB_ID` | The workbook ID, from its URL: `docs.google.com/spreadsheets/d/<ID>/edit` |
@@ -124,7 +126,7 @@ Requires Node 22 or later, a Discord application and test server, and a Google C
 
     Set the dev app's Interactions Endpoint URL (Developer Portal > General Information) to the tunnel URL plus `/interactions`. The tunnel URL changes each time cloudflared restarts.
 
-5. **Discord server settings.** The bot needs Manage Roles, and its role must sit above every gym, gym fan, trainer and leadership role. To limit `/roster` and `/gym` to the request and staff channels, and `/match` to the staff channel, use Server Settings > Integrations > the bot. The bot also needs Send Messages and Embed Links in the match results channel.
+5. **Discord server settings.** The bot needs Manage Roles, and its role must sit above every gym, gym fan, trainer and leadership role. To limit `/roster` and `/gym` to the request and staff channels, and `/match` to the staff channel, use Server Settings > Integrations > the bot. The bot also needs Send Messages and Embed Links in the match results channel, and Send Messages and Attach Files in #battle-reports.
 
 ## Commands
 
@@ -141,6 +143,7 @@ Requires Node 22 or later, a Discord application and test server, and a Google C
 | `npm run import -- --season N --commit [--force]` | Runs the import. `--force` clears and re-imports the Gyms, Trainers and Roster history tabs |
 | `npm run sync-names` | Previews the nightly name refresh: what the bot would change in Trainers, and whether its 90% safety check would trip. Writes nothing; the bot does the writing itself at 9 PM Denver |
 | `npm run capture-match-fixtures` | Re-captures the match test fixtures, with players replaced by fake ones |
+| `npm run report-image -- <tab link>` | Makes the #battle-reports image for one match tab and saves it to `report-smoke/` instead of posting it. Reads only. Run it after any layout change to the match template |
 
 The scripts read `.env` by default. Add `--env <file>` to use another, e.g. `npm run register -- --env .env.production`. With any file other than `.env`, a script shows which server and workbook it will touch and waits for you to type `yes`.
 

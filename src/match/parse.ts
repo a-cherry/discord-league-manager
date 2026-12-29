@@ -3,7 +3,8 @@
 // The three blocks of a match tab the bot reads, in one batchGet with
 // FORMATTED_VALUE. Cell addresses are fixed anchors on the S5 template (see
 // the Sheet contract in the Match Ingestion Implementation Plan); a layout
-// edit to the template must update these and the sentinel check.
+// edit to the template must update these, the sentinel check, and
+// REPORT_RANGE in report-image.ts.
 //   AK1:AP13  gym_id helper (AK1:AL2), season/stage/week (AM1:AO2),
 //             name to Discord ID table (AO3:AP13)
 //   C17:S19   roster headers (C17 merged to J17, N17 merged to U17) and roster slots (rows 18 and 19)

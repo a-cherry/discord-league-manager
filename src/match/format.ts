@@ -1,5 +1,5 @@
 // Messages for /match submit: failure and warning lists, the week count line,
-// the results announcement and its rule, the #bot-ops record post, and the
+// the results announcement and its rule, the battle report line and its rule, the #bot-ops record post, and the
 // Save/Cancel custom_ids. Pure: no Sheets or Discord
 // imports (escapeMarkdown mirrors the one in src/discord.ts for that reason).
 
@@ -102,6 +102,10 @@ export function announcementText(left: GymScore, right: GymScore): string {
   return `${gymText(w)} defeated ${gymText(l)} with a score of **${w.score}-${l.score}**`;
 }
 
+// The #battle-reports post, above the report image, left gym first as on the sheet:
+// ":phoenix: **Phoenix** vs :summit: **Summit**"
+export const battleReportText = (left: GymScore, right: GymScore) => `${gymText(left)} vs ${gymText(right)}`;
+
 export interface PriorMatch {
   status: string;
   gymLeftId: string;
@@ -129,6 +133,11 @@ export function shouldAnnounce(prior: PriorMatch | undefined, left: GymScore, ri
   return !changes || changes.some((c) => c.before !== c.after);
 }
 
+// The battle report goes out only on a match's first save: there's no earlier
+// complete row. A resubmit that finishes a save left pending still counts as
+// the first.
+export const isFirstSave = (prior: PriorMatch | undefined) => !prior || prior.status !== 'complete';
+
 // ---- Replies and the record post --------------------------------------------
 
 export interface SavedMatch {
@@ -148,16 +157,24 @@ const ANNOUNCEMENT_LINE: Record<AnnouncementOutcome, string> = {
   failed: 'failed, post by hand',
 };
 
+export type ReportOutcome = 'posted' | 'resubmit' | 'failed';
+const REPORT_LINE: Record<ReportOutcome, string> = {
+  posted: 'posted',
+  resubmit: 'not needed, posted on the first save',
+  failed: 'failed, post by hand',
+};
+
 // The #bot-ops audit record after every successful save:
 //   Match Sheet Submitted M0001
 //   Week 1: Pocket Refs 10-5 Old Gym
 //   Submitted by @staff          (only with submittedBy; see below)
 //   Announcement: posted
+//   Battle report: posted
 //   W1: 1 match saved
 // A save from a warnings post goes under that post's "Saved by @staff" line,
 // so it leaves out submittedBy.
 export function recordPost(
-  m: SavedMatch & { prior?: PriorMatch; submittedBy?: string; announcement: AnnouncementOutcome },
+  m: SavedMatch & { prior?: PriorMatch; submittedBy?: string; announcement: AnnouncementOutcome; report: ReportOutcome },
 ): string {
   const [w, l] = winnerFirst(m.left, m.right);
   const lines = [
@@ -169,9 +186,13 @@ export function recordPost(
     lines.push(`Score changed: ${changes.map((c) => `${escapeMarkdown(c.gym.name)} ${c.before ?? '?'} to ${c.after}`).join(', ')}`);
   }
   if (m.submittedBy) lines.push(`Submitted by <@${m.submittedBy}>`);
-  // A failed announcement is bold, so staff see they have to post it by hand.
-  const announcement = `Announcement: ${ANNOUNCEMENT_LINE[m.announcement]}`;
-  lines.push(m.announcement === 'failed' ? `**${announcement}**` : announcement, weekCountLine(m.stage, m.week, m.weekCount));
+  // A failed post is bold, so staff see they have to post it by hand.
+  const bold = (line: string, failed: boolean) => (failed ? `**${line}**` : line);
+  lines.push(
+    bold(`Announcement: ${ANNOUNCEMENT_LINE[m.announcement]}`, m.announcement === 'failed'),
+    bold(`Battle report: ${REPORT_LINE[m.report]}`, m.report === 'failed'),
+    weekCountLine(m.stage, m.week, m.weekCount),
+  );
   return lines.join('\n');
 }
 

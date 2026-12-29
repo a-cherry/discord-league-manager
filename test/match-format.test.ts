@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   type GymScore, type PriorMatch, type SavedMatch, CUSTOM_ID_LIMIT, MESSAGE_BUDGET,
-  announcementText, cancelButtonId, echo, failurePost, matchHeading, parseSaveButtonId, recordPost, saveButtonId,
+  announcementText, battleReportText, cancelButtonId, echo, failurePost, isFirstSave, matchHeading, parseSaveButtonId, recordPost, saveButtonId,
   warningsPost,
   shouldAnnounce, weekCountLine,
 } from '../src/match/format.js';
@@ -109,6 +109,23 @@ test('the announcement puts the winner first and drops a blank emote', () => {
   );
 });
 
+// ---- Battle report -------------------------------------------------------------
+
+test('the battle report rule: only when there is no earlier complete row', () => {
+  assert.equal(isFirstSave(undefined), true, 'new match');
+  assert.equal(isFirstSave(prior({ status: 'pending' })), true, 'finishing a pending save');
+  assert.equal(isFirstSave(prior()), false, 'resubmit, score unchanged');
+  assert.equal(isFirstSave(prior({ scoreLeft: '8' })), false, 'resubmit, score changed');
+});
+
+test('the battle report text keeps sheet order, left gym first, and drops a blank emote', () => {
+  assert.equal(battleReportText(phoenix(9), summit(10)), ':phoenix~1: **Phoenix** vs :summit: **Summit**');
+  assert.equal(
+    battleReportText({ ...phoenix(10), emote: '', name: 'The_Dark League' }, summit(8)),
+    '**The\\_Dark League** vs :summit: **Summit**',
+  );
+});
+
 // ---- Reply and record post ---------------------------------------------------------
 
 const saved = (v: Partial<SavedMatch> = {}): SavedMatch => ({
@@ -117,12 +134,13 @@ const saved = (v: Partial<SavedMatch> = {}): SavedMatch => ({
 
 test('the record post: the match ID in the title, the score winner first', () => {
   assert.equal(
-    recordPost({ ...saved(), submittedBy: '1300000000000000001', announcement: 'posted' }),
+    recordPost({ ...saved(), submittedBy: '1300000000000000001', announcement: 'posted', report: 'posted' }),
     [
       'Match Sheet Submitted M0014',
       'Week 1: Summit 10-9 Phoenix',
       'Submitted by <@1300000000000000001>',
       'Announcement: posted',
+      'Battle report: posted',
       'W1: 14 matches saved',
     ].join('\n'),
   );
@@ -130,22 +148,22 @@ test('the record post: the match ID in the title, the score winner first', () =>
 
 test('under a warnings post the record leaves out who submitted it', () => {
   assert.equal(
-    recordPost({ ...saved(), announcement: 'posted' }),
-    'Match Sheet Submitted M0014\nWeek 1: Summit 10-9 Phoenix\nAnnouncement: posted\nW1: 14 matches saved',
+    recordPost({ ...saved(), announcement: 'posted', report: 'posted' }),
+    'Match Sheet Submitted M0014\nWeek 1: Summit 10-9 Phoenix\nAnnouncement: posted\nBattle report: posted\nW1: 14 matches saved',
   );
 });
 
 test('the record post for a replace shows the score change only when there is one', () => {
-  const changed = recordPost({ ...saved({ replaced: true }), prior: prior({ scoreLeft: '8' }), announcement: 'posted' }).split('\n');
+  const changed = recordPost({ ...saved({ replaced: true }), prior: prior({ scoreLeft: '8' }), announcement: 'posted', report: 'posted' }).split('\n');
   assert.equal(changed[0], 'Match Sheet Resubmitted M0014');
   assert.equal(changed[2], 'Score changed: Phoenix 8 to 9, Summit 10 to 10');
-  const same = recordPost({ ...saved({ replaced: true }), prior: prior(), announcement: 'unchanged' });
+  const same = recordPost({ ...saved({ replaced: true }), prior: prior(), announcement: 'unchanged', report: 'resubmit' });
   assert.ok(!same.includes('Score changed'));
   assert.ok(same.includes('Announcement: not needed, score unchanged'));
 });
 
 test('the record post shows each announcement outcome', () => {
-  const post = (announcement: 'posted' | 'unchanged' | 'failed') => recordPost({ ...saved(), announcement });
+  const post = (announcement: 'posted' | 'unchanged' | 'failed') => recordPost({ ...saved(), announcement, report: 'posted' });
   assert.ok(post('posted').includes('Announcement: posted'));
   assert.ok(post('unchanged').includes('Announcement: not needed, score unchanged'));
   assert.ok(post('failed').split('\n').includes('**Announcement: failed, post by hand**'));
@@ -153,8 +171,15 @@ test('the record post shows each announcement outcome', () => {
   assert.ok(!post('posted').includes('Approved by'));
 });
 
+test('the record post shows each battle report outcome', () => {
+  const post = (report: 'posted' | 'resubmit' | 'failed') => recordPost({ ...saved(), announcement: 'posted', report });
+  assert.ok(post('posted').split('\n').includes('Battle report: posted'));
+  assert.ok(post('resubmit').split('\n').includes('Battle report: not needed, posted on the first save'));
+  assert.ok(post('failed').split('\n').includes('**Battle report: failed, post by hand**'));
+});
+
 test('a Playoff record post names the stage', () => {
-  const lines = recordPost({ ...saved({ stage: 'Playoff', weekCount: 3 }), announcement: 'posted' }).split('\n');
+  const lines = recordPost({ ...saved({ stage: 'Playoff', weekCount: 3 }), announcement: 'posted', report: 'posted' }).split('\n');
   assert.equal(lines[1], 'Playoff Week 1: Summit 10-9 Phoenix');
   assert.equal(lines.at(-1), 'Playoff W1: 3 matches saved');
 });
