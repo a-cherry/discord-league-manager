@@ -52,9 +52,9 @@ export function fixtureLeague(): League {
     seasons: values(l.seasons),
     activeSeason: activeSeason(l.seasons),
     divisions: [
-      { season: '5', gym_id: 'G022', division: 'A' },
-      { season: '4', gym_id: 'G022', division: 'B' },
-      { season: '5', gym_id: 'G025', division: 'B' },
+      { season: '5', gym_id: 'G022', division: 'A', regroup: '1' },
+      { season: '4', gym_id: 'G022', division: 'B', regroup: '7' },
+      { season: '5', gym_id: 'G025', division: 'B', regroup: '' },
     ],
     matches: asRead('matches', store.tabs.matches),
     matchRosters: asRead('matchRosters', store.tabs.matchRosters),

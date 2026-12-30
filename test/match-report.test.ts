@@ -102,11 +102,43 @@ test('postFile sends the message and the file as multipart, with no pings', asyn
   await postFile('42', 'hello', { name: 'match-report.png', data: new Uint8Array([1, 2, 3]), type: 'image/png' });
   assert.equal(sent!.url, 'https://discord.com/api/v10/channels/42/messages');
   assert.equal(sent!.headers['Content-Type'], undefined, 'fetch sets the multipart boundary');
-  assert.deepEqual(JSON.parse(sent!.body.get('payload_json') as string), {
-    content: 'hello', allowed_mentions: { parse: [] }, attachments: [{ id: 0, filename: 'match-report.png' }],
+  const { nonce, ...payload } = JSON.parse(sent!.body.get('payload_json') as string);
+  assert.match(nonce, /^[0-9a-f]{24}$/, "within Discord's 25 characters");
+  assert.deepEqual(payload, {
+    enforce_nonce: true, content: 'hello', allowed_mentions: { parse: [] }, attachments: [{ id: 0, filename: 'match-report.png' }],
   });
   const file = sent!.body.get('files[0]') as File;
   assert.equal(file.name, 'match-report.png');
   assert.equal(file.type, 'image/png');
   assert.deepEqual([...new Uint8Array(await file.arrayBuffer())], [1, 2, 3]);
+});
+
+const dropped = (code: string) => new TypeError('fetch failed', { cause: Object.assign(new Error(`write ${code}`), { code }) });
+const upload = { name: 'a.png', data: new Uint8Array([1]), type: 'image/png' };
+
+test('postFile retries a dropped connection with the same nonce, so it cannot post twice', async (t) => {
+  process.env.DISCORD_BOT_TOKEN ??= 'test-token';
+  const nonces: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    nonces.push(JSON.parse((init.body as FormData).get('payload_json') as string).nonce);
+    if (nonces.length === 1) throw dropped('EPIPE');
+    if (nonces.length === 2) throw dropped('ECONNRESET');
+    return new Response('{}', { status: 200 });
+  });
+  await postFile('42', 'hello', upload);
+  assert.equal(nonces.length, 3);
+  assert.equal(new Set(nonces).size, 1);
+});
+
+test('postFile gives up after two retries, and does not retry other failures', async (t) => {
+  process.env.DISCORD_BOT_TOKEN ??= 'test-token';
+  let calls = 0;
+  let fail: () => Response = () => { throw dropped('EPIPE'); };
+  t.mock.method(globalThis, 'fetch', async () => { calls++; return fail(); });
+  await assert.rejects(postFile('42', 'hello', upload), /fetch failed/);
+  assert.equal(calls, 3);
+  calls = 0;
+  fail = () => new Response('no', { status: 403 });
+  await assert.rejects(postFile('42', 'hello', upload), /403/);
+  assert.equal(calls, 1);
 });

@@ -84,10 +84,10 @@ function wholeNumberParam(query: Query, name: string): number | undefined {
   return Number(value);
 }
 
-function oneOfParam(query: Query, name: string, values: readonly string[]): string | undefined {
+function oneOfParam(query: Query, name: string, values: readonly string[], message = `${name} must be one of ${values.join(', ')}.`): string | undefined {
   const value = query[name];
   if (value === undefined || values.includes(value)) return value;
-  throw new BadParameter(`${name} must be one of ${values.join(', ')}.`);
+  throw new BadParameter(message);
 }
 
 function gymParam(query: Query, resources: Resources): string | undefined {
@@ -121,7 +121,7 @@ const LIST_ROUTES: ListRoute[] = [
     params: ['season', 'stage', 'week', 'gym_id'],
     list: (r, q) => {
       const season = wholeNumberParam(q, 'season');
-      const stage = oneOfParam(q, 'stage', STAGES);
+      const stage = oneOfParam(q, 'stage', STAGES, 'invalid stage'); // doesn't list the stages, on purpose
       const week = wholeNumberParam(q, 'week');
       const gym = gymParam(q, r);
       return r.matches.filter(

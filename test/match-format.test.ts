@@ -19,7 +19,7 @@ const HEADING = '**Match check: Week 1, Pocket Refs vs Old Gym**';
 
 test('the heading names the week and both gyms, or the tab when they can\'t be read', () => {
   assert.equal(matchHeading('1', { stage: 'Regular', week: 1 }, { left: 'Pocket Refs', right: 'Old Gym' }), HEADING);
-  assert.equal(matchHeading('1', { stage: 'Playoff', week: 2 }, { left: 'A', right: 'B' }), '**Match check: Playoff Week 2, A vs B**');
+  assert.equal(matchHeading('1', { stage: 'Finals', week: 14 }, { left: 'A', right: 'B' }), '**Match check: Finals Week 14, A vs B**');
   assert.equal(matchHeading('1', { stage: 'Regular', week: 1 }), '**Match check: Week 1, Tab 1**');
   assert.equal(matchHeading('1', undefined, { left: 'A', right: 'B' }), '**Match check: A vs B**');
   assert.equal(matchHeading('1'), '**Match check: Tab 1**');
@@ -55,7 +55,7 @@ test('the failure post says it wasn\'t saved and what to fix', () => {
 
 test('with 100 failures and a long heading the post stays under 2000 characters and ends with "and N more"', () => {
   const lines = Array.from({ length: 100 }, (_, i) => `Row ${21 + (i % 19)}: Left Player ${i} isn't in Phoenix's roster slots, and no active Phoenix Trainer has that server nickname`);
-  const heading = matchHeading('16', { stage: 'Playoff', week: 12 }, { left: 'x'.repeat(90), right: 'y'.repeat(90) });
+  const heading = matchHeading('16', { stage: 'Quarterfinals', week: 12 }, { left: 'x'.repeat(90), right: 'y'.repeat(90) });
   const msg = failurePost(heading, '16', lines);
   assert.ok(msg.length <= MESSAGE_BUDGET, `${msg.length}`);
   const out = msg.split('\n');
@@ -84,9 +84,9 @@ test('echoed text is one line, without links, capped, and cannot ping', () => {
 
 // ---- Week count line ---------------------------------------------------------
 
-test('the week count line for Regular and for Playoff', () => {
+test('the week count line for Regular and for a playoff round', () => {
   assert.equal(weekCountLine('Regular', 1, 14), 'W1: 14 matches saved');
-  assert.equal(weekCountLine('Playoff', 1, 3), 'Playoff W1: 3 matches saved');
+  assert.equal(weekCountLine('T12', 11, 3), 'T12 W11: 3 matches saved');
   assert.equal(weekCountLine('Regular', 2, 1), 'W2: 1 match saved');
 });
 
@@ -178,10 +178,10 @@ test('the record post shows each battle report outcome', () => {
   assert.ok(post('failed').split('\n').includes('**Battle report: failed, post by hand**'));
 });
 
-test('a Playoff record post names the stage', () => {
-  const lines = recordPost({ ...saved({ stage: 'Playoff', weekCount: 3 }), announcement: 'posted', report: 'posted' }).split('\n');
-  assert.equal(lines[1], 'Playoff Week 1: Summit 10-9 Phoenix');
-  assert.equal(lines.at(-1), 'Playoff W1: 3 matches saved');
+test('a playoff record post names the stage', () => {
+  const lines = recordPost({ ...saved({ stage: 'T12', week: 11, weekCount: 3 }), announcement: 'posted', report: 'posted' }).split('\n');
+  assert.equal(lines[1], 'T12 Week 11: Summit 10-9 Phoenix');
+  assert.equal(lines.at(-1), 'T12 W11: 3 matches saved');
 });
 
 // ---- Buttons ------------------------------------------------------------------------

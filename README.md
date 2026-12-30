@@ -19,6 +19,8 @@ Each request posts an approval card in the staff channel. When staff approve it,
 
 The bot also serves a read-only JSON API at `/api/v1` for PokeTracker (PKTR). It covers seasons, completed matches, gyms, trainers and decks, plus one lookup from a Discord ID to a trainer, for PokeTracker's Discord sign-in. No response contains a Discord ID: each trainer has a stable opaque ID instead.
 
+**Stages:** a match is `Regular` (inside a division), `Regroup` (inside a mid-season group), a playoff round (`T12`, `Quarterfinals`, `Semifinals`, `Finals`) or `Relegation`. Regroup matches still count toward division standings. Staff fill in each gym's division and regroup in the Divisions tab, and `/match submit` warns when a Regular or Regroup pair doesn't match it.
+
 ## Status
 
 - **Live in production:** roster transfers with staff approval (`/roster`, `/gym`), the nightly nickname and membership sync, match result ingestion (`/match submit`, `src/match/`), and the PokeTracker API (`src/api/`).

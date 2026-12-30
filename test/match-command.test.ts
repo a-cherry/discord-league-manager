@@ -280,11 +280,11 @@ test('the longest warnings post still fits with the record under it', async () =
   const many = Array.from({ length: 100 }, (_, i) => `New deck: ${'x'.repeat(30)} ${i}`);
   const { matchHeading, warningsPost } = await import('../src/match/format.js');
   const { WARNINGS_BUDGET } = await import('../src/commands/match.js');
-  const heading = matchHeading('16', { stage: 'Playoff', week: 12 }, { left: 'x'.repeat(90), right: 'y'.repeat(90) });
+  const heading = matchHeading('16', { stage: 'Quarterfinals', week: 12 }, { left: 'x'.repeat(90), right: 'y'.repeat(90) });
   const longest = warningsPost(heading, '16', many, WARNINGS_BUDGET);
-  const record = 'Saved by <@1300000000000000002>\n---\nMatch Sheet Resubmitted M0014\nPlayoff Week 12: ' +
+  const record = 'Saved by <@1300000000000000002>\n---\nMatch Sheet Resubmitted M0014\nQuarterfinals Week 12: ' +
     `${'x'.repeat(90)} 10-9 ${'y'.repeat(90)}\nScore changed: ${'x'.repeat(90)} 9 to 10, ${'y'.repeat(90)} 10 to 9\n` +
-    'Announcement: not needed, score unchanged\n**Battle report: failed, post by hand**\nPlayoff W12: 16 matches saved';
+    'Announcement: not needed, score unchanged\n**Battle report: failed, post by hand**\nQuarterfinals W12: 16 matches saved';
   assert.ok(`${longest}\n${record}`.length <= 2000, `${longest.length + record.length + 1}`);
 });
 
@@ -401,7 +401,7 @@ test('the week cap inside the save is reported, and nothing is saved', async () 
     return state;
   };
   const r = reply(await h.submit());
-  assert.equal(r, 'S5 Regular W1 already has 1 matches, so nothing was saved. Check the season, stage and week cells.');
+  assert.equal(r, 'S5 Regular W1 already has 1 match, so nothing was saved. Check the season, stage and week cells.');
   assert.equal(h.store.tabs.matches.length, 0);
 });
 

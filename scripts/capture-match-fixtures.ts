@@ -60,7 +60,12 @@ const trainers = players.map((p, i) => ({
     status: 'active',
   } satisfies Row<'trainers'>,
 }));
-const league = { gyms, trainers, seasons, matches: [], decks: [] };
+// Both gyms in one division, so the pairing check passes.
+const season = seasons.find((s) => s.values.active.toLowerCase() === 'true')!.values.season;
+const divisions = gyms
+  .filter((g) => g.values.status === 'active')
+  .map((g, i) => ({ rowNumber: i + 2, values: { season, gym_id: g.values.gym_id, division: 'A', regroup: '' } }));
+const league = { gyms, trainers, seasons, divisions, matches: [], decks: [] };
 
 await writeFile(`${OUT}/example-match.json`, JSON.stringify(match, null, 2) + '\n');
 await writeFile(`${OUT}/league.json`, JSON.stringify(league, null, 2) + '\n');

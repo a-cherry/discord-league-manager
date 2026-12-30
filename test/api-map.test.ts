@@ -50,7 +50,7 @@ test('a match, its source, rosters, games and game sides have exactly the agreed
 
 test('a gym has exactly the agreed keys, and never the emote', () => {
   for (const g of fixtureResources().gyms) {
-    assert.deepEqual(keys(g), ['abbreviation', 'division', 'divisions', 'id', 'logo_url', 'name', 'status']);
+    assert.deepEqual(keys(g), ['abbreviation', 'division', 'divisions', 'id', 'logo_url', 'name', 'regroup', 'status']);
     for (const d of g.divisions) assert.deepEqual(keys(d), ['division', 'season']);
   }
 });
@@ -152,10 +152,18 @@ test('gyms: an abbreviation passes through, and a trailing slash on the logo bas
   assert.equal(g.logo_url, `${BUILD.logoBaseUrl}/G022.png`);
 });
 
-test('gyms: no active season means no current division', () => {
+test('gyms: regroup is the active season\'s only, and null when blank or without a row', () => {
+  const [phoenix, summit, requiem] = fixtureResources().gyms;
+  assert.equal(phoenix.regroup, '1', 'not season 4\'s 7');
+  assert.equal(summit.regroup, null, 'blank until staff fill it in');
+  assert.equal(requiem.regroup, null);
+});
+
+test('gyms: no active season means no current division or regroup', () => {
   const l = fixtureLeague();
   l.activeSeason = undefined;
   assert.equal(fixtureResources(l).gyms[0].division, null);
+  assert.equal(fixtureResources(l).gyms[0].regroup, null);
 });
 
 // ---- Trainers ----------------------------------------------------------------

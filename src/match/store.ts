@@ -34,8 +34,8 @@ export interface MatchStore {
 
 export const sheetsMatchStore: MatchStore = {
   async snapshot() {
-    const [gyms, trainers, seasons, matches, decks] = await readTabs('gyms', 'trainers', 'seasons', 'matches', 'decks');
-    return { gyms, trainers, seasons, matches, decks };
+    const [gyms, trainers, seasons, divisions, matches, decks] = await readTabs('gyms', 'trainers', 'seasons', 'divisions', 'matches', 'decks');
+    return { gyms, trainers, seasons, divisions, matches, decks };
   },
   async readForSave() {
     const [matches, decks, games, rosters] = await readTabs('matches', 'decks', 'games', 'matchRosters');
