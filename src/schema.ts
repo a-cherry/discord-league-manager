@@ -19,7 +19,7 @@ export const TABS = {
   },
   divisions: {
     name: 'Divisions',
-    columns: ['season', 'gym_id', 'division'],
+    columns: ['season', 'gym_id', 'division', 'regroup'],
   },
   matches: {
     name: 'Matches',

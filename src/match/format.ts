@@ -18,7 +18,7 @@ export function echo(text: string, max = ECHO_MAX): string {
   return escapeMarkdown(s).replace(/@/g, '@​');
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // Bullets until the budget, then "and N more", so a post stays under Discord's limit.
 function bullets(lines: string[], budget: number): string {
@@ -73,7 +73,7 @@ export function failurePost(heading: string, tab: string, lines: string[], budge
 
 // ---- Week labels ------------------------------------------------------------
 
-// "W1" / "Playoff W1", or with long: "Week 1" / "Playoff Week 1".
+// "W1" / "Finals W14", or with long: "Week 1" / "Finals Week 14".
 export function weekLabel(stage: string, week: number, long = false): string {
   const w = long ? `Week ${week}` : `W${week}`;
   return stage === 'Regular' ? w : `${stage} ${w}`;

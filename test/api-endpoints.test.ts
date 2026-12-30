@@ -65,7 +65,7 @@ test('/matches filters by season, stage, week and gym on either side', async () 
     assert.deepEqual(await idsFor('?season=5&week=1'), ['M0001']);
     assert.deepEqual(await idsFor('?season=4'), []);
     assert.deepEqual(await idsFor('?stage=Regular'), ['M0001', 'M0002']);
-    assert.deepEqual(await idsFor('?stage=Playoff'), []);
+    assert.deepEqual(await idsFor('?stage=Finals'), []);
     assert.deepEqual(await idsFor('?gym_id=G003'), ['M0002'], 'right side');
     assert.deepEqual(await idsFor('?gym_id=G022'), ['M0001', 'M0002'], 'left side');
   }, { resources: twoMatches() });
@@ -76,7 +76,8 @@ test('/matches rejects filter values it cannot use', async () => {
     for (const [q, message] of [
       ['?season=five', 'season must be a whole number.'],
       ['?week=-1', 'week must be a whole number.'],
-      ['?stage=regular', 'stage must be one of Regular, Playoff, Playout.'],
+      ['?stage=regular', 'invalid stage'],
+      ['?stage=Playoff', 'invalid stage'],
       ['?gym_id=G999', 'No gym G999. Gym ids are as in /gyms.'],
       ['?since=2026-11-01', 'Unknown parameter since. This route takes season, stage, week, gym_id.'],
       ['?week=1&week=2', 'Give week once.'],

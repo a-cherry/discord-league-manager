@@ -6,7 +6,7 @@
 // rules (second loss, repeats, repeat after a first-game loss).
 import { createHash } from 'node:crypto';
 import type { SheetRow } from '../sheet-rows.js';
-import { echo } from './format.js';
+import { echo, plural } from './format.js';
 import {
   type GameField, type GameRow, type ParsedMatch, type Result, type Side,
   GAME_FIELDS, SIDES, deckKey, deckMatcher, isErrorValue, isSequenceLoss, parseResult, resultsPair, scoresPoint,
@@ -16,6 +16,7 @@ export interface LeagueSnapshot {
   gyms: SheetRow<'gyms'>[];
   trainers: SheetRow<'trainers'>[];
   seasons: SheetRow<'seasons'>[];
+  divisions: SheetRow<'divisions'>[];
   matches: SheetRow<'matches'>[];
   decks: SheetRow<'decks'>[];
 }
@@ -25,7 +26,15 @@ export interface ValidateOptions {
   sequenceRules?: 'fail' | 'warn';
 }
 
-export const STAGES = ['Regular', 'Playoff', 'Playout'] as const;
+// In season order. Regular is the division round robin and Regroup the matches
+// inside each regroup; both count toward division standings. T12 to Finals are
+// the playoff rounds, and the losers of Relegation matches are relegated.
+export const STAGES = ['Regular', 'Regroup', 'T12', 'Quarterfinals', 'Semifinals', 'Finals', 'Relegation'] as const;
+export type Stage = (typeof STAGES)[number];
+
+// How many matches each playoff round has. A stage not listed here is capped
+// at half the active gyms, the most that can play in one week.
+const ROUND_MATCHES: Partial<Record<Stage, number>> = { T12: 4, Quarterfinals: 4, Semifinals: 2, Finals: 1 };
 
 export interface MatchIdentity {
   season: number;
@@ -51,7 +60,7 @@ export interface SavePlan {
   rosters: Record<Side, string[]>; // distinct discord_ids in slot order
   games: PlannedGame[]; // decks as typed; the save resolves them against Decks
   score: Record<Side, number>;
-  weekCap: number; // half the active gyms; the save checks it again inside the lock
+  weekCap: number; // most matches the stage has in a week; the save checks it again inside the lock
 }
 
 export interface Validation {
@@ -80,7 +89,7 @@ export const sameMatch = (m: SheetRow<'matches'>['values'], id: MatchIdentity) =
     (m.gym_left_id === id.gymRightId && m.gym_right_id === id.gymLeftId));
 
 // Complete matches already saved for this match's season, stage and week,
-// not counting this match. The week cap compares it with half the active gyms.
+// not counting this match. Compared with the week cap.
 export const otherCompleteInWeek = (matches: SheetRow<'matches'>[], id: MatchIdentity) =>
   matches.filter(
     (m) => m.values.status === 'complete' && !sameMatch(m.values, id) &&
@@ -120,7 +129,7 @@ export function validate(match: ParsedMatch, db: LeagueSnapshot, options: Valida
   if (!config.stage) errors.push('Stage is blank');
   else if (isErrorValue(config.stage)) errors.push(`Stage cell shows ${config.stage}`);
   else if (!(STAGES as readonly string[]).includes(config.stage)) {
-    errors.push(`Stage "${echo(config.stage)}" must be Regular, Playoff or Playout`);
+    errors.push(`Stage "${echo(config.stage)}" must be ${STAGES.slice(0, -1).join(', ')} or ${STAGES.at(-1)}`);
   } else configOk.stage = true;
 
   const active = db.seasons.filter((s) => isActive(s.values.active));
@@ -150,7 +159,8 @@ export function validate(match: ParsedMatch, db: LeagueSnapshot, options: Valida
 
   // ---- Identity and the week cap
   let identity: MatchIdentity | undefined;
-  const weekCap = Math.floor(db.gyms.filter((g) => g.values.status === 'active').length / 2);
+  const weekCap = ROUND_MATCHES[config.stage as Stage] ??
+    Math.floor(db.gyms.filter((g) => g.values.status === 'active').length / 2);
   if (configOk.season && configOk.stage && configOk.week && gymsOk) {
     identity = {
       season: Number(config.season), stage: config.stage, week: Number(config.week),
@@ -158,8 +168,9 @@ export function validate(match: ParsedMatch, db: LeagueSnapshot, options: Valida
     };
     const others = otherCompleteInWeek(db.matches, identity);
     if (others >= weekCap) {
-      errors.push(`S${identity.season} ${identity.stage} W${identity.week} already has ${others} matches. Check the season, stage and week cells`);
+      errors.push(`S${identity.season} ${identity.stage} W${identity.week} already has ${plural(others, 'match', 'matches')}. Check the season, stage and week cells`);
     }
+    warnings.push(...groupWarnings(identity, db.divisions, { left: echo(gymName('left')), right: echo(gymName('right')) }));
   }
 
   // ---- Rosters
@@ -371,6 +382,31 @@ export function validate(match: ParsedMatch, db: LeagueSnapshot, options: Valida
     ]),
   });
   return { errors, warnings, plan, hash };
+}
+
+// ---- Division and regroup pairings ---------------------------------------------
+
+// Regular matches are inside a division and Regroup matches inside a regroup.
+// A pair that isn't usually means the wrong stage or gym on the sheet, but staff
+// fill in Divisions by hand, so it's a warning and never blocks a save.
+// A blank regroup is worth a warning, since a Regroup match can't be played
+// before the groups exist. A blank division says nothing about the match, so
+// it's let through.
+function groupWarnings(id: MatchIdentity, divisions: SheetRow<'divisions'>[], names: Record<Side, string>): string[] {
+  if (id.stage !== 'Regular' && id.stage !== 'Regroup') return [];
+  const column = id.stage === 'Regular' ? 'division' : 'regroup';
+  const groupOf = (gymId: string) =>
+    divisions.find((d) => Number(d.values.season) === id.season && d.values.gym_id === gymId)?.values[column].trim() ?? '';
+  const groups: Record<Side, string> = { left: groupOf(id.gymLeftId), right: groupOf(id.gymRightId) };
+
+  const missing = SIDES.filter((side) => !groups[side]);
+  if (missing.length) {
+    return column === 'regroup' ? missing.map((side) => `${names[side]} has no regroup in the Divisions tab`) : [];
+  }
+  if (groups.left.toLowerCase() === groups.right.toLowerCase()) return [];
+  return [
+    `${id.stage} match between different ${column}s: ${names.left} is in ${echo(groups.left)}, ${names.right} in ${echo(groups.right)}`,
+  ];
 }
 
 // ---- Mid-match subs -----------------------------------------------------------

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type MatchCells, parseMatch, parseResult } from '../src/match/parse.js';
-import { type LeagueSnapshot, type ValidateOptions, sequenceCheck, validate } from '../src/match/validate.js';
+import { type LeagueSnapshot, type ValidateOptions, STAGES, sequenceCheck, validate } from '../src/match/validate.js';
 import type { SheetRow } from '../src/sheet-rows.js';
 import { exampleMatch, league } from './fixtures.js';
 
@@ -84,10 +84,10 @@ test('season, stage and week outside the canonical forms fail', () => {
     assert.deepEqual(run((c) => (c.AO2 = week)).errors, [`Week "${week}" is not a whole number`], week);
   }
   assert.deepEqual(run((c) => (c.AM2 = 'S5')).errors, ['Season "S5" is not a whole number']);
-  for (const stage of ['regular', 'Playoffs', 'Reg']) {
-    assert.deepEqual(run((c) => (c.AN2 = stage)).errors, [`Stage "${stage}" must be Regular, Playoff or Playout`]);
+  for (const stage of ['regular', 'Playoff', 'Playout', 'Reg']) {
+    assert.deepEqual(run((c) => (c.AN2 = stage)).errors, [`Stage "${stage}" must be Regular, Regroup, T12, Quarterfinals, Semifinals, Finals or Relegation`]);
   }
-  assert.deepEqual(run((c) => (c.AN2 = 'Playoff')).errors, []);
+  for (const stage of STAGES) assert.deepEqual(run((c) => (c.AN2 = stage)).errors, [], stage);
 });
 
 test('the season must be the active Seasons row, read as TRUE in any case', () => {
@@ -141,8 +141,59 @@ test('the week cap counts complete matches only, and not this match', () => {
 test('the week cap is half the active gyms, rounded down', () => {
   // Two active gyms in league.json: a cap of 1.
   assert.deepEqual(run(undefined, (db) => (db.matches = [matchRow(0, {})])).errors, [
-    'S5 Regular W1 already has 1 matches. Check the season, stage and week cells',
+    'S5 Regular W1 already has 1 match. Check the season, stage and week cells',
   ]);
+});
+
+test('a playoff round is capped at its number of matches; other stages at half the active gyms', () => {
+  const at = (stage: string, week: string, saved: number) =>
+    run((c) => Object.assign(c, { AN2: stage, AO2: week }), (db) =>
+      fullLeague(db, Array.from({ length: saved }, (_, i) => matchRow(i, { stage, week })))).errors;
+  for (const [stage, week, cap] of [
+    ['T12', '11', 4], ['Quarterfinals', '12', 4], ['Semifinals', '13', 2], ['Finals', '14', 1],
+    ['Regroup', '8', 16], ['Relegation', '11', 16],
+  ] as const) {
+    assert.deepEqual(at(stage, week, cap - 1), [], `${stage}: the last match fits`);
+    assert.deepEqual(at(stage, week, cap), [
+      `S5 ${stage} W${week} already has ${cap} ${cap === 1 ? 'match' : 'matches'}. Check the season, stage and week cells`,
+    ]);
+  }
+});
+
+// ---- Division and regroup pairings ----------------------------------------------
+
+const setGroups = (db: LeagueSnapshot, column: 'division' | 'regroup', left: string, right: string) => {
+  db.divisions[0].values[column] = left;
+  db.divisions[1].values[column] = right;
+};
+
+test('a Regular match between divisions is a warning; a blank division or no row is not', () => {
+  const v = run(undefined, (db) => setGroups(db, 'division', 'VT', 'FP'));
+  assert.deepEqual(v.errors, []);
+  assert.deepEqual(v.warnings, ['Regular match between different divisions: Phoenix is in VT, Summit in FP']);
+  assert.ok(v.plan, 'it can still be saved');
+  assert.deepEqual(run(undefined, (db) => setGroups(db, 'division', 'VT', ' vt ')).warnings, []);
+  assert.deepEqual(run(undefined, (db) => setGroups(db, 'division', 'VT', '')).warnings, []);
+  assert.deepEqual(run(undefined, (db) => (db.divisions = [])).warnings, []);
+});
+
+test('a Regroup match is checked against the regroups, not the divisions', () => {
+  const regroup = (left: string, right: string) =>
+    run((c) => (c.AN2 = 'Regroup'), (db) => { setGroups(db, 'division', 'VT', 'FP'); setGroups(db, 'regroup', left, right); });
+  assert.deepEqual(regroup('1', '1').warnings, []);
+  assert.deepEqual(regroup('1', '2').warnings, ['Regroup match between different regroups: Phoenix is in 1, Summit in 2']);
+  assert.deepEqual(regroup('1', '').warnings, ['Summit has no regroup in the Divisions tab']);
+  assert.deepEqual(regroup('1', '2').errors, []);
+});
+
+test('pairings use the match\'s season, and playoff and relegation matches are not checked', () => {
+  const lastSeason = (db: LeagueSnapshot) => {
+    db.divisions.unshift({ rowNumber: 9, values: { season: '4', gym_id: 'G022', division: 'HC', regroup: '3' } });
+  };
+  assert.deepEqual(run(undefined, lastSeason).warnings, []);
+  for (const stage of ['T12', 'Quarterfinals', 'Semifinals', 'Finals', 'Relegation']) {
+    assert.deepEqual(run((c) => (c.AN2 = stage), (db) => setGroups(db, 'division', 'VT', 'FP')).warnings, [], stage);
+  }
 });
 
 // ---- Rosters --------------------------------------------------------------------

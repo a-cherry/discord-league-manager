@@ -1,5 +1,8 @@
 // Minimal Discord REST client for calls the bot makes on its own (not in
 // reply to an interaction): listing guild roles and members, posting messages.
+import { randomBytes } from 'node:crypto';
+import { retryDropped } from './dropped.js';
+
 const API = 'https://discord.com/api/v10';
 
 export interface Role {
@@ -197,7 +200,9 @@ export const postEmbed = (channelId: string, embed: Embed) =>
   call('POST', `/channels/${channelId}/messages`, { embeds: [embed], allowed_mentions: { parse: [] } });
 
 // A message with one file attached, e.g. the #battle-reports image. Needs
-// Attach Files in the channel. No mention pings.
+// Attach Files in the channel. No mention pings. Retried if the connection
+// drops: with enforce_nonce, Discord returns the first message instead of
+// posting a second if it did receive the one that failed.
 export interface Upload {
   name: string;
   data: Uint8Array<ArrayBuffer>;
@@ -207,9 +212,10 @@ export function postFile(channelId: string, content: string, file: Upload) {
   const form = new FormData();
   form.append('payload_json', JSON.stringify({
     content, allowed_mentions: { parse: [] }, attachments: [{ id: 0, filename: file.name }],
+    nonce: randomBytes(12).toString('hex'), enforce_nonce: true,
   }));
   form.append('files[0]', new Blob([file.data], { type: file.type }), file.name);
-  return call('POST', `/channels/${channelId}/messages`, form);
+  return retryDropped(() => call('POST', `/channels/${channelId}/messages`, form));
 }
 
 // For a message that lists many members, e.g. the import report: no mention pings.

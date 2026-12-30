@@ -19,7 +19,7 @@ import type {
 import { announceResult, postBattleReport } from '../match/announce.js';
 import { battleReportImage } from '../match/report-image.js';
 import {
-  ABORT_BUTTON_ID, cancelButtonId, confirmButtonId, echo, escapeMarkdown, failurePost, matchHeading, parseConfirmButtonId, parseSaveButtonId, recordPost, saveButtonId,
+  ABORT_BUTTON_ID, cancelButtonId, confirmButtonId, echo, escapeMarkdown, failurePost, matchHeading, parseConfirmButtonId, parseSaveButtonId, plural, recordPost, saveButtonId,
   warningsPost, weekLabel, type GymScore,
 } from '../match/format.js';
 import { checkSentinels, parseMatch, type ParsedMatch, type Side } from '../match/parse.js';
@@ -82,7 +82,12 @@ export const realMatchDeps: MatchDeps = {
   store: sheetsMatchStore,
   postOps: async (text, components) => { await postMessage(opsChannelId(), text, components); },
   announce: (guildId, left, right) => announceResult(guildId, left, right),
-  report: async (guildId, link, left, right) => postBattleReport(guildId, left, right, await battleReportImage(link)),
+  // Each step names itself, so the log says which one failed.
+  report: async (guildId, link, left, right) => {
+    const step = (what: string) => (err: unknown): never => { throw new Error(what, { cause: err }); };
+    const png = await battleReportImage(link).catch(step('making the image from the sheet failed'));
+    await postBattleReport(guildId, left, right, png).catch(step('posting the image to Discord failed'));
+  },
   rebuildViews,
   serviceAccountEmail,
   sequenceRules: () => (process.env.GGB_SEQUENCE_RULES === 'warn' ? 'warn' : 'fail'),
@@ -209,7 +214,7 @@ export function matchHandlers(d: MatchDeps) {
 
     if (result.kind === 'week-full') {
       const { season, stage, week } = plan.identity;
-      const why = `S${season} ${stage} W${week} already has ${result.count} matches, so nothing was saved. Check the season, stage and week cells.`;
+      const why = `S${season} ${stage} W${week} already has ${plural(result.count, 'match', 'matches')}, so nothing was saved. Check the season, stage and week cells.`;
       return { reply: why, line: `Not saved: ${why}` };
     }
     if (result.kind === 'duplicate') {

@@ -17,6 +17,7 @@ export interface LeagueFixture {
   gyms: SheetRow<'gyms'>[];
   trainers: SheetRow<'trainers'>[];
   seasons: SheetRow<'seasons'>[];
+  divisions: SheetRow<'divisions'>[];
   matches: SheetRow<'matches'>[];
   decks: SheetRow<'decks'>[];
 }

@@ -3,6 +3,7 @@
 // PNG by report-render.ts in a separate process. Nothing is stored.
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { retryDropped } from '../dropped.js';
 import { accessToken } from '../google.js';
 import { withLock } from '../locks.js';
 import type { SheetLink } from '../sheet-links.js';
@@ -44,10 +45,11 @@ const RENDER_TIMEOUT_MS = 30_000;
 const MAX_PNG_BYTES = 8 * 1024 * 1024;
 
 export async function fetchReportPdf(link: SheetLink): Promise<Uint8Array> {
-  const res = await fetch(reportExportUrl(link), {
-    headers: { Authorization: `Bearer ${await accessToken()}` },
+  const token = await accessToken();
+  const res = await retryDropped(() => fetch(reportExportUrl(link), {
+    headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(EXPORT_TIMEOUT_MS),
-  });
+  }));
   if (!res.ok) throw new Error(`The report export failed: ${res.status}`);
   if (!res.headers.get('content-type')?.includes('application/pdf')) {
     throw new Error(`The report export returned ${res.headers.get('content-type')}, not a PDF`);
